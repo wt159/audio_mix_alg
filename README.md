@@ -4,9 +4,10 @@
 
 布局：`audio_mix.c` 是入口（指标、WAV I/O、合成素材、表格输出、主流程）；被测算法和参考链路在 `src/`：
 
-- `src/mix_algos.{c,h}` — 八个逐样本公式（被测对象，链路 1/2/3/4/6/7/10/11）；
+- `src/mix_algos.{c,h}` — 九个逐样本公式（被测对象，链路 1/2/3/4/6/7/10/11/12）；
 - `src/limiter.{c,h}` — 前瞻限幅器与 float 参考链路（链路 5）；
 - `src/comp_soft.{c,h}` — 软拐点压缩器（链路 8）；
+- `src/comp_variants.{c,h}` — 压缩器三变体：双释放/RMS 侧链/反馈拓扑（链路 13/14/15）；
 - `src/truepeak.{c,h}` — 真峰值检测链与 dBTP 前瞻限幅（链路 9）与 dBTP 指标列。
 
 把一个常被混淆的问题拆开：
@@ -14,7 +15,7 @@
 - **混音（mixing）** = 线性相加，数学上唯一正确，且可逆；
 - **防削波** = 独立的动态处理（限幅器），带时间常数，不是逐样本公式。
 
-文件里保留八个「逐样本公式」作为被测对象（链路 1/2/3/4/6/7/10/11），另加三条动态链路（[5] float 前瞻限幅、[8] softknee 压缩器、[9] truepeak 真峰值限幅）：
+文件里保留九个「逐样本公式」作为被测对象（链路 1/2/3/4/6/7/10/11/12），另加六条动态链路（[5] float 前瞻限幅、[8] softknee 压缩器、[9] truepeak 真峰值限幅、[13] 双释放压缩器、[14] RMS 侧链压缩器、[15] 反馈型压缩器）：
 
 | # | 链路 | 特点 |
 |---|------|------|
@@ -29,6 +30,10 @@
 | 9 | truepeak 前瞻限幅 | dBTP 驱动：BS.1770-4 Annex 2 的 4× FIR 检测链看样本间峰，ceiling −1.0 dBTP（EBU R128 §m）；同链路兼作全部算法的 dBTP 指标列 |
 | 10 | μ 律对照 | 放大族对照（ADR-0004）：STL 手册连续 μ 律（μ=255），原点斜率 46.0 全程放大、非软削波，与 [11] 构成放大强度 A/B |
 | 11 | A 律对照 | 放大族对照：STL 手册连续 A 律（A=87.6），阈下线性段斜率 16.0 仍放大（无透传段），与 [10] 同族对照 |
+| 12 | arctan 软削波 | 超越族第三对照面（JOS PASP）：f(x)=(2/π)·arctan((π/2)·x)，α=π/2 原点斜率对齐，C∞ 解析渐近、可逆教学基准，钳位统计恒 0 |
+| 13 | 双释放压缩器 | SSL 式程序依赖释放（JAES 2012 Eq(14) decoupled）：τR=100 ms/τA=500 ms，短瞬态后释放快、持续压缩后释放慢，其余沿 [8] |
+| 14 | RMS 侧链压缩器 | 检测域 A/B（JAES 2012 Eq(9)）：M=10 ms 滑动平方平均侧链，更接近感知响度、压缩量比峰值侧链略少，其余沿 [8] |
+| 15 | 反馈型压缩器 | 拓扑谱系对照（JAES 2012 Eq(18)）：检测器看输出侧，hard knee、attack=0、release 100 ms；反馈型不能做完美限幅（LA-2A 系数学根源） |
 
 每条链路输出一个 16-bit WAV（响度已对齐，可直接 A/B），并打印峰值/RMS/波峰因数、钳位样本数、dBTP、波形残差、互调残差等指标。
 
@@ -51,7 +56,7 @@ make debug    # -O0 -g + ASan/UBSan，调试算法问题时用
 make clean
 ```
 
-或手动：`gcc -O2 -std=c99 -o audio_mix audio_mix.c src/mix_algos.c src/limiter.c src/comp_soft.c src/truepeak.c -lm`
+或手动：`gcc -O2 -std=c99 -o audio_mix audio_mix.c src/mix_algos.c src/limiter.c src/comp_soft.c src/truepeak.c src/comp_variants.c -lm`
 
 ## 指标说明
 
