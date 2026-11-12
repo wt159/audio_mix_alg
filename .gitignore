@@ -3,3 +3,4 @@ audio_mix_debug
 audio_mix_out/
 *.o
 .pi/
+__pycache__/
