@@ -70,6 +70,7 @@
 #include "src/limiter.h"
 #include "src/comp_soft.h"
 #include "src/truepeak.h"
+#include "src/comp_variants.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -604,17 +605,22 @@ int main(int argc, char **argv)
     const char *in1 = NULL, *in2 = NULL;
     int i, n, nalgo;
     long lim_hard_prog = 0, comp_hard_prog = 0, tp_hard_prog = 0;
+    long comp_dr_hard_prog = 0, comp_rms_hard_prog = 0, comp_fb_hard_prog = 0;
     double lim_avg_gain = 1.0, lim_min_gain = 1.0;
     double comp_avg_gain = 1.0, comp_min_gain = 1.0;
     double tp_avg_gain = 1.0, tp_min_gain = 1.0;
+    double comp_dr_avg_gain = 1.0, comp_dr_min_gain = 1.0;
+    double comp_rms_avg_gain = 1.0, comp_rms_min_gain = 1.0;
+    double comp_fb_avg_gain = 1.0, comp_fb_min_gain = 1.0;
     int16_t *src_a = NULL, *src_b = NULL;
     float *ref = NULL, *mixbuf = NULL;
     int16_t *pcm = NULL;
     char path[512];
     limiter_cfg_t lim;
     comp_soft_cfg_t comp;
+    comp_soft_cfg_t comp_dr, comp_rms, comp_fb;
     truepeak_cfg_t tplim;
-    algo_t algos[11];
+    algo_t algos[15];
 
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -730,6 +736,34 @@ int main(int argc, char **argv)
     comp.pregain      = 1.0f;
     comp.fs           = fs;
 
+    /* 三变体参数骨架沿 [8]，差异只在检测器/拓扑（条款票 #23） */
+    memset(&comp_dr, 0, sizeof(comp_dr));
+    comp_dr.threshold_db = -18.0f;
+    comp_dr.ratio        = 4.0f;
+    comp_dr.knee_db      = 6.0f;
+    comp_dr.atk_ms       = 10.0f;   /* 骨架保留：decoupled 无独立起控系数 */
+    comp_dr.rel_ms       = 100.0f;   /* = τR 快释放；τA=500ms 在实现内定死 */
+    comp_dr.pregain      = 1.0f;
+    comp_dr.fs           = fs;
+
+    memset(&comp_rms, 0, sizeof(comp_rms));
+    comp_rms.threshold_db = -18.0f;
+    comp_rms.ratio        = 4.0f;
+    comp_rms.knee_db      = 6.0f;
+    comp_rms.atk_ms       = 10.0f;
+    comp_rms.rel_ms       = 100.0f;
+    comp_rms.pregain      = 1.0f;
+    comp_rms.fs           = fs;   /* M=10ms 在实现内按 fs 换算 */
+
+    memset(&comp_fb, 0, sizeof(comp_fb));
+    comp_fb.threshold_db = -18.0f;
+    comp_fb.ratio        = 4.0f;
+    comp_fb.knee_db      = 0.0f;   /* 硬拐点：原文形式优先（票 #23） */
+    comp_fb.atk_ms       = 0.0f;   /* attack=0：拓扑固有，无起释时间 */
+    comp_fb.rel_ms       = 100.0f;
+    comp_fb.pregain      = 1.0f;
+    comp_fb.fs           = fs;
+
     memset(&tplim, 0, sizeof(tplim));
     tplim.ceiling = 0.891251f;   /* −1 dBTP（EBU R128 §m 上限） */
     tplim.look_ms = 5.0f;
@@ -760,7 +794,15 @@ int main(int argc, char **argv)
     algos[9].fn = mix_audio_mulaw;           algos[9].ctx = NULL;
     algos[10].name = "A 律对照 (A=87.6)";     algos[10].file = "11_alaw.wav";
     algos[10].fn = mix_audio_alaw;           algos[10].ctx = NULL;
-    nalgo = 11;
+    algos[11].name = "arctan 软削波";         algos[11].file = "12_arctan.wav";
+    algos[11].fn = mix_audio_arctan;         algos[11].ctx = NULL;
+    algos[12].name = "双释放压缩器";          algos[12].file = "13_dual_release.wav";
+    algos[12].fn = mix_comp_dual_release;    algos[12].ctx = &comp_dr;
+    algos[13].name = "RMS 侧链压缩器";        algos[13].file = "14_rms_detect.wav";
+    algos[13].fn = mix_comp_rms_detect;      algos[13].ctx = &comp_rms;
+    algos[14].name = "反馈型压缩器";          algos[14].file = "15_feedback_comp.wav";
+    algos[14].fn = mix_comp_feedback;        algos[14].ctx = &comp_fb;
+    nalgo = 15;
 
     /* ---- 逐条链路：处理 -> 响度对齐 -> 度量 -> 写 WAV ---- */
     for (i = 0; i < nalgo; i++) {
@@ -796,6 +838,15 @@ int main(int argc, char **argv)
     tp_hard_prog    = tplim.hard_clips;
     tp_avg_gain     = tplim.gain_sum;
     tp_min_gain     = tplim.gain_min;
+    comp_dr_hard_prog = comp_dr.hard_clips;
+    comp_dr_avg_gain  = comp_dr.gain_sum;
+    comp_dr_min_gain  = comp_dr.gain_min;
+    comp_rms_hard_prog = comp_rms.hard_clips;
+    comp_rms_avg_gain  = comp_rms.gain_sum;
+    comp_rms_min_gain  = comp_rms.gain_min;
+    comp_fb_hard_prog = comp_fb.hard_clips;
+    comp_fb_avg_gain  = comp_fb.gain_sum;
+    comp_fb_min_gain  = comp_fb.gain_min;
 
     /* ---- 过载双音测试：单音 0 dBFS，合成峰值 +6 dBFS ---- */
     {
@@ -856,6 +907,17 @@ int main(int argc, char **argv)
            to_db(comp_avg_gain), to_db(comp_min_gain), -to_db(comp_min_gain),
            comp_hard_prog, comp.threshold_db, comp.ratio, comp.knee_db,
            comp.atk_ms, comp.rel_ms);
+    printf("双释放压缩器: 平均增益 %.1f dB, 最小增益 %.1f dB（最大衰减 %.1f dB）, 安全钳位 %ld, T=%.0f dBFS, R=%.0f:1, W=%.0f dB, 快释放 %.0f ms, 慢平均 500 ms\n",
+           to_db(comp_dr_avg_gain), to_db(comp_dr_min_gain), -to_db(comp_dr_min_gain),
+           comp_dr_hard_prog, comp_dr.threshold_db, comp_dr.ratio, comp_dr.knee_db,
+           comp_dr.rel_ms);
+    printf("RMS 侧链压缩器: 平均增益 %.1f dB, 最小增益 %.1f dB（最大衰减 %.1f dB）, 安全钳位 %ld, T=%.0f dBFS, R=%.0f:1, W=%.0f dB, 窗 10 ms, 起控 %.0f ms, 释放 %.0f ms\n",
+           to_db(comp_rms_avg_gain), to_db(comp_rms_min_gain), -to_db(comp_rms_min_gain),
+           comp_rms_hard_prog, comp_rms.threshold_db, comp_rms.ratio, comp_rms.knee_db,
+           comp_rms.atk_ms, comp_rms.rel_ms);
+    printf("反馈型压缩器: 平均增益 %.1f dB, 最小增益 %.1f dB（最大衰减 %.1f dB）, 安全钳位 %ld, T=%.0f dBFS, R=%.0f:1, 硬拐点, 释放 %.0f ms\n",
+           to_db(comp_fb_avg_gain), to_db(comp_fb_min_gain), -to_db(comp_fb_min_gain),
+           comp_fb_hard_prog, comp_fb.threshold_db, comp_fb.ratio, comp_fb.rel_ms);
     printf("真峰值限幅器: 平均增益 %.1f dB, 最小增益 %.1f dB, 安全钳位 %ld, 前瞻 %.1f ms, 起控 %.1f ms, 释放 %.0f ms, ceiling %.4f (%.1f dBTP)\n",
            to_db(tp_avg_gain), to_db(tp_min_gain), tp_hard_prog,
            tplim.look_ms, tplim.atk_ms, tplim.rel_ms, tplim.ceiling,
