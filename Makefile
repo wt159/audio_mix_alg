@@ -4,7 +4,7 @@ LDLIBS   = -lm
 BIN     = audio_mix
 BIN_DBG = audio_mix_debug
 
-SRCS = audio_mix.c src/mix_algos.c src/limiter.c src/comp_soft.c src/truepeak.c
+SRCS = audio_mix.c src/mix_algos.c src/limiter.c src/comp_soft.c src/truepeak.c src/comp_variants.c
 OBJS = $(SRCS:.c=.o)
 
 .PHONY: all debug clean
@@ -26,7 +26,7 @@ $(BIN_DBG): $(SRCS:.c=.dbg.o)
 %.dbg.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJS) $(SRCS:.c=.dbg.o): src/mix_algos.h src/limiter.h src/comp_soft.h src/truepeak.h
+$(OBJS) $(SRCS:.c=.dbg.o): src/mix_algos.h src/limiter.h src/comp_soft.h src/truepeak.h src/comp_variants.h
 
 clean:
 	$(RM) $(BIN) $(BIN_DBG) $(OBJS) $(SRCS:.c=.dbg.o)
