@@ -22,8 +22,10 @@ long mix_audio_tanh_sat(const int16_t *a, const int16_t *b,
 long mix_audio_cubic_soft(const int16_t *a, const int16_t *b,
                           float *out, int n, void *ctx);
 long mix_audio_mulaw(const int16_t *a, const int16_t *b,
-                     float *out, int n, void *ctx);
+                      float *out, int n, void *ctx);
 long mix_audio_alaw(const int16_t *a, const int16_t *b,
                     float *out, int n, void *ctx);
+long mix_audio_arctan(const int16_t *a, const int16_t *b,
+                      float *out, int n, void *ctx);
 
 #endif

@@ -1,5 +1,5 @@
 /*
- * mix_algos.c — 逐样本算法（四个经典 + tanh 软饱和 + 三次软削波 + μ/A 律对照）
+ * mix_algos.c — 逐样本算法（四个经典 + tanh/cubic 软饱和 + arctan 软削波 + μ/A 律对照）
  *
  * 统一约定：输入两路 int16，输出 float（未量化），返回被钳位的样本数。
  * 之所以不直接输出 int16，是为了让四者与 float 参考链路共用同一套度量。
@@ -9,6 +9,37 @@
 #include <math.h>
 
 #include "mix_algos.h"
+
+/*
+ * [12] arctan 软削波（JOS PASP "Arctangent Nonlinearity"）：
+ *
+ *   f(x) = (2/π)·arctan((π/2)·x)
+ *
+ * α = π/2 斜率对齐：f'(0) = (2/π)·(π/2) = 1，原点斜率恰为 1（ADR-0004
+ * 裁定一的「不放大」判据天然满足，g(x) = |f(x)/x| ≤ 1 处处成立）。
+ * 性质：
+ *   - 奇对称、严格单调、处处解析（C∞）：渐近界 ±1 只在 |x|→∞ 逼近、
+ *     永不触及——无平台段、无接点，与 cubic（C0 平台）/tanh（C1 接点）
+ *     构成超越族第三对照面（解析渐近 vs 接点拟合）；
+ *   - 可逆（一一映射），JOS 将其作为可逆无记忆非线性的教学基准；
+ *   - 大信号按 1/x 渐近收敛，压缩起音比 tanh（指数收敛）更早更缓。
+ * 钳位统计恒 0：曲线不触 ±1，无钳位样本可言（与 tanh「永不硬削波」
+ * 同措辞方向，条款票 #23 明示）；输入域不设界（arctan 全实轴有定义）。
+ */
+long mix_audio_arctan(const int16_t *a, const int16_t *b,
+                      float *out, int n, void *ctx)
+{
+    const double alpha = 1.5707963267948966;   /* π/2：原点斜率对齐系数 */
+    const double k2pi = 0.6366197723675814;    /* 2/π */
+    int i;
+    (void)ctx;
+
+    for (i = 0; i < n; i++) {
+        double x = ((double)a[i] + (double)b[i]) / 32768.0;
+        out[i] = (float)(k2pi * atan(alpha * x));
+    }
+    return 0;
+}
 
 /*
  * [1] 简单相加 + 硬饱和。
