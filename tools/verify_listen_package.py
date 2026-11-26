@@ -53,7 +53,8 @@ def main():
         src = os.path.join(REPO, key["materials"][m])
         try:
             outdir = tempfile.mkdtemp(prefix=f"pkg_verify_{m}_")
-            subprocess.run(["./audio_mix", src, src, "--match", "-18", "--outdir", outdir],
+            subprocess.run([os.path.join(REPO, "build", "audio_mix"), src, src,
+                            "--match", "-18", "--outdir", outdir],
                            cwd=REPO, check=True)
         except (OSError, subprocess.CalledProcessError) as e:
             sys.exit(f"error: audio_mix rebuild failed for {m}: {e}")

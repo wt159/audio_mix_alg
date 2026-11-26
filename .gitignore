@@ -1,6 +1,4 @@
-audio_mix
-audio_mix_debug
+build/
 audio_mix_out/
-*.o
 .pi/
 __pycache__/

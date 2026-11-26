@@ -89,16 +89,16 @@ def dir_codes(path: str) -> list:
 
 
 def run_tool(material: str, files: dict) -> dict:
-    """素材自混跑全部链路：./audio_mix <素材> <素材> --match -18（票 #20 正文约定）。"""
-    binary = os.path.join(REPO, "audio_mix")
+    """素材自混跑全部链路：build/audio_mix <素材> <素材> --match -18（票 #20 正文约定）。"""
+    binary = os.path.join(REPO, "build", "audio_mix")
     if not os.path.isfile(binary):
-        sys.exit("error: ./audio_mix 未构建，先 make")
+        sys.exit("error: build/audio_mix 未构建，先 cmake --build build")
     src = os.path.join(REPO, "assets", f"cc_{material}.wav")
     try:
         outdir = tempfile.mkdtemp(prefix=f"pkg_build_{material}_")
     except OSError as e:
         sys.exit(f"error: cannot create build directory: {e}")
-    subprocess.run(["./audio_mix", src, src, "--match", "-18", "--outdir", outdir],
+    subprocess.run([binary, src, src, "--match", "-18", "--outdir", outdir],
                    cwd=REPO, check=True)
     missing = [v for v in files.values() if not os.path.isfile(os.path.join(outdir, v))]
     if missing:

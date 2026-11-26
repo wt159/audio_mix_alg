@@ -4,13 +4,10 @@ C99 离线音频混音算法对比/A-B 试听工具，仅依赖 libm，不是实
 
 ## 构建与验证
 
-- `make` 构建 `audio_mix`（`-O2 -Wall -Wextra -pedantic`，保持零警告）；源文件显式列在 Makefile 的 `SRCS`，新增 `.c` 要同步登记。
-- `make debug` 构建 `audio_mix_debug`（`-O0 -g` + ASan/UBSan，独立 `*.dbg.o`，与 release 对象互不覆盖）；改算法、缓冲区或索引后运行 `./audio_mix_debug --sec 1 --outdir /tmp/opencode/amix_check_dbg`。
-- 仓库没有自动化测试和 CI。改动后用短素材冒烟，检查指标表和退出码：
-  `./audio_mix --sec 1 --outdir /tmp/opencode/amix_check`
-  再验证 WAV 输入路径：
-  `./audio_mix /tmp/opencode/amix_check/00_src_a.wav /tmp/opencode/amix_check/00_src_b.wav --outdir /tmp/opencode/amix_check2`
-- 输出目录默认 `audio_mix_out/`，二进制、`*.o` 和输出均被 gitignore。WAV 是生成物，可能残留旧命名文件；当前文件名以 `main()` 的 `algos[]` 为准。
+- `cmake -S . -B build` 配置、`cmake --build build` 构建 `build/audio_mix`（`-O2 -std=c99 -Wall -Wextra -pedantic`，保持零警告）；源文件显式登记在 `CMakeLists.txt` 的 `SRCS`，新增 `.c` 要同步登记。构建契约见 `docs/adr/0006-cmake-build-system.md`。
+- 同一条 `cmake --build build` 也构建 `build/audio_mix_debug`（`-O0 -g` + ASan/UBSan，独立 target，与 release 对象互不覆盖）；改算法、缓冲区或索引后运行 `build/audio_mix_debug --sec 1 --outdir /tmp/opencode/amix_check_dbg`。
+- 冒烟已进 ctest：`cmake --build build --target test` 一条命令跑完四条（合成素材 `--sec 1` 与 WAV 输入路径，release 与 debug 各两条），失败非零退出，产物落 `build/smoke*`。仓库仍无 CI。
+- 输出目录默认 `audio_mix_out/`（手动跑时），`build/` 与输出均被 gitignore。WAV 是生成物，可能残留旧命名文件；当前文件名以 `main()` 的 `algos[]` 为准。
 
 ## 代码地图
 
@@ -28,7 +25,7 @@ C99 离线音频混音算法对比/A-B 试听工具，仅依赖 libm，不是实
 ## 约定
 
 - 默认响度对齐到 -18 dBFS 且只衰减不提升；`--no-match` 看真实电平。调算法时避免用对齐增益掩盖电平问题。
-- 保持现有风格：C99、4 空格缩进、块首声明、`static` 函数；不引入新依赖或构建系统。
+- 保持现有风格：C99、4 空格缩进、块首声明、`static` 函数；不引入第三方库或新的运行时依赖，构建入口唯一为 CMake（见 `docs/adr/0006-cmake-build-system.md`）。
 - 表格里的 `-inf` 表示完全线性（残差为零），不是错误。
 
 ## Agent skills

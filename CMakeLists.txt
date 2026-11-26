@@ -1,0 +1,54 @@
+# 构建契约见 docs/adr/0006-cmake-build-system.md：
+# 下限 3.16、generator 不钉、产物只落 build/、debug 为独立 target。
+cmake_minimum_required(VERSION 3.16)
+
+project(audio_mix C)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)   # -std=c99，不是 gnu99
+
+# 源清单显式登记，不用 file(GLOB)：沿用 ADR-0001「新文件漏编在链接期报错」。
+set(SRCS
+    src/main.c
+    src/mix_algos.c
+    src/limiter.c
+    src/comp_soft.c
+    src/truepeak.c
+    src/comp_variants.c
+)
+
+# release：-O2，与 Makefile 时代的产物逐字节一致。
+add_executable(audio_mix ${SRCS})
+target_compile_options(audio_mix PRIVATE -O2 -Wall -Wextra -pedantic)
+target_link_libraries(audio_mix PRIVATE m)
+
+# debug：独立 target，sanitizer 常开；与 release 各编一份对象，互不覆盖。
+add_executable(audio_mix_debug ${SRCS})
+target_compile_options(audio_mix_debug PRIVATE
+    -O0 -g -Wall -Wextra -pedantic -fsanitize=address,undefined)
+target_link_options(audio_mix_debug PRIVATE -fsanitize=address,undefined)
+target_link_libraries(audio_mix_debug PRIVATE m)
+
+# 冒烟：合成素材 --sec 1 与 WAV 输入路径，release 与 debug 各两条。
+# 判据一条命令：cmake --build build --target test
+enable_testing()
+
+set(SMOKE_DIR ${CMAKE_BINARY_DIR}/smoke)
+
+add_test(NAME synth-release COMMAND audio_mix --sec 1 --outdir ${SMOKE_DIR})
+set_tests_properties(synth-release PROPERTIES FIXTURES_SETUP smoke-release)
+
+add_test(NAME wav-release
+         COMMAND audio_mix ${SMOKE_DIR}/00_src_a.wav ${SMOKE_DIR}/00_src_b.wav
+                 --outdir ${CMAKE_BINARY_DIR}/smoke-wav)
+set_tests_properties(wav-release PROPERTIES FIXTURES_REQUIRED smoke-release)
+
+add_test(NAME synth-debug COMMAND audio_mix_debug --sec 1 --outdir ${SMOKE_DIR}-debug)
+set_tests_properties(synth-debug PROPERTIES FIXTURES_SETUP smoke-debug)
+
+add_test(NAME wav-debug
+         COMMAND audio_mix_debug ${SMOKE_DIR}-debug/00_src_a.wav
+                 ${SMOKE_DIR}-debug/00_src_b.wav
+                 --outdir ${CMAKE_BINARY_DIR}/smoke-wav-debug)
+set_tests_properties(wav-debug PROPERTIES FIXTURES_REQUIRED smoke-debug)

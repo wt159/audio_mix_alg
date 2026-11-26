@@ -51,12 +51,12 @@ audio_mix --outdir out             指定输出目录
 ## 编译
 
 ```
-make          # release: -O2 -Wall -Wextra -pedantic
-make debug    # -O0 -g + ASan/UBSan，调试算法问题时用
-make clean
+cmake -S . -B build                 # 配置（有 Ninja 可加 -G Ninja）
+cmake --build build                 # release: -O2 -Wall -Wextra -pedantic
+cmake --build build --target test   # 四条冒烟：合成素材 + WAV 输入，release/debug 各两条
 ```
 
-或手动：`gcc -O2 -std=c99 -o audio_mix src/main.c src/mix_algos.c src/limiter.c src/comp_soft.c src/truepeak.c src/comp_variants.c -lm`
+产物都在 `build/`：`build/audio_mix`（release）与 `build/audio_mix_debug`（ASan/UBSan，调试算法问题时用）。删掉 `build/` 即干净重建。构建契约见 `docs/adr/0006-cmake-build-system.md`。
 
 ## 指标说明
 

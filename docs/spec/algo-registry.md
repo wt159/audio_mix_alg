@@ -21,8 +21,8 @@
 
 ### 2.1 通用（全部新算法）
 
-- `make` 零警告（`-Wall -Wextra -pedantic`）。
-- debug 构建（ASan/UBSan）干净跑完 `--sec 1` 与 WAV 输入路径冒烟。
+- `cmake --build build` 零警告（`-Wall -Wextra -pedantic`）。
+- `cmake --build build --target test` 全绿（四条冒烟：合成素材 `--sec 1` 与 WAV 输入路径，release 与 debug 各两条）。
 - 指标行无 NaN/inf；`-inf` 残差 = 完全线性，属正常。
 - float 域输出 `|peak| ≤ 1.0`。
 
@@ -31,14 +31,14 @@
 - 检测链：4× 过采样、48 阶 4 相位 FIR，系数表以 BS.1770-4 Annex 2 逐字核对。
 - ceiling = −1.0 dBTP；**门槛 = 节目输出实测 dBTP ≤ −0.7 dB**（−1.0 上限 + R128 ±0.3 dB 容差）。
 - 实现复用检测 FIR 为指标列：对全部算法输出计算 dBTP（新增指标列，见 §4）。
-- 实现状态（2025 E 首批）：`src/truepeak.{c,h}`，登记名 `truepeak 前瞻限幅`（`09_truepeak.wav`，链路 [9]），Makefile SRCS 已登记。系数表含 22 个负系数（从 ITU PDF 逐字录入，pdfminer 提取核对 + broadcast-loudness 交叉验证）；检测链 float 域省略 12.04 dB 预衰减（Annex 2 §3 明示可省）。实测（合成 1 s，`--no-match`）：节目输出 dBTP = −1.0 dB ≤ −0.7，安全钳位 1；门槛 PASS（听感条款免执行）。注：满幅正弦峰在采样点上时 dBTP ≈ 0（滤波器增益归一），方波 1 kHz 实测 +2.0 dB ≈ 4/π 重建峰（理想 sinc +2.10 dB，48 阶 FIR 限带略低）——“满幅正弦 ≈ +3.01 dB”的校验点与标准行为不符，未采用（见 ADR-0003）。
+- 实现状态（2025 E 首批）：`src/truepeak.{c,h}`，登记名 `truepeak 前瞻限幅`（`09_truepeak.wav`，链路 [9]），`CMakeLists.txt` 源清单已登记。系数表含 22 个负系数（从 ITU PDF 逐字录入，pdfminer 提取核对 + broadcast-loudness 交叉验证）；检测链 float 域省略 12.04 dB 预衰减（Annex 2 §3 明示可省）。实测（合成 1 s，`--no-match`）：节目输出 dBTP = −1.0 dB ≤ −0.7，安全钳位 1；门槛 PASS（听感条款免执行）。注：满幅正弦峰在采样点上时 dBTP ≈ 0（滤波器增益归一），方波 1 kHz 实测 +2.0 dB ≈ 4/π 重建峰（理想 sinc +2.10 dB，48 阶 FIR 限带略低）——“满幅正弦 ≈ +3.01 dB”的校验点与标准行为不符，未采用（见 ADR-0003）。
 
 ### 2.3 D 软拐点压缩器（Giannoulis/Massberg/Reiss JAES 2012）
 
 - 增益计算机 §2.2 Eq(4)（软拐点抛物线），分支峰值检测 §2.3.3 Eq(15)。
 - 默认参数：T = −18 dBFS（对齐仓库响度锚点）、R = 4:1、W = 6 dB、attack 10 ms、release 100 ms。
 - **门槛**：增益只衰减不放大；输出样本峰 ≤ 0 dBFS。
-- 实现状态（2025 D 首批）：`src/comp_soft.{c,h}`，登记名 `softknee`，Makefile SRCS 已登记。检测器按论文 §2.4.1 Eq(20) 推荐放线性域（dB 变换前）；T 语义为叠加信号 dBFS 域，无检测域缩放。Eq(15) 释放支路为纯放电 `αR·yL[n−1]`（Eq(16) 是带 (1−αR)·xL 项的变体，未用）。实测（合成 1 s）：增益只衰减，最小增益 −11.6 dB，样本峰 −7.2 dBFS ≤ 0，安全钳位 0；门槛 PASS（听感条款免执行）。
+- 实现状态（2025 D 首批）：`src/comp_soft.{c,h}`，登记名 `softknee`，`CMakeLists.txt` 源清单已登记。检测器按论文 §2.4.1 Eq(20) 推荐放线性域（dB 变换前）；T 语义为叠加信号 dBFS 域，无检测域缩放。Eq(15) 释放支路为纯放电 `αR·yL[n−1]`（Eq(16) 是带 (1−αR)·xL 项的变体，未用）。实测（合成 1 s）：增益只衰减，最小增益 −11.6 dB，样本峰 −7.2 dBFS ≤ 0，安全钳位 0；门槛 PASS（听感条款免执行）。
 
 ### 2.4 A 三次软削波（JOS PASP §9.1.6）
 
@@ -90,7 +90,7 @@
 
 ## 5. 验收标准（每个新算法）
 
-1. `src/mix_algos.c`（或新模块，新 `.c` 登记 Makefile `SRCS`）+ 头文件声明。
+1. `src/mix_algos.c`（或新模块，新 `.c` 登记 `CMakeLists.txt` 的 `SRCS`）+ 头文件声明。
 2. `main()` `algos[]` 登记 + `nalgo` 与数组容量同步。
 3. README 算法表同步。
 4. §2.1 通用门槛 + 本算法专属门槛全部 PASS。
