@@ -4,7 +4,7 @@ LDLIBS   = -lm
 BIN     = audio_mix
 BIN_DBG = audio_mix_debug
 
-SRCS = audio_mix.c src/mix_algos.c src/limiter.c src/comp_soft.c src/truepeak.c src/comp_variants.c
+SRCS=src/main.c src/mix_algos.c src/limiter.c src/comp_soft.c src/truepeak.c src/comp_variants.c
 OBJS = $(SRCS:.c=.o)
 
 .PHONY: all debug clean

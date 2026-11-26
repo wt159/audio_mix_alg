@@ -2,7 +2,7 @@
 
 音频混音算法对比 / A/B 试听工具（C99，无第三方依赖）。
 
-布局：`audio_mix.c` 是入口（指标、WAV I/O、合成素材、表格输出、主流程）；被测算法和参考链路在 `src/`：
+布局：`src/main.c` 是入口（指标、WAV I/O、合成素材、表格输出、主流程）；被测算法和参考链路在同一 `src/` 目录：
 
 - `src/mix_algos.{c,h}` — 九个逐样本公式（被测对象，链路 1/2/3/4/6/7/10/11/12）；
 - `src/limiter.{c,h}` — 前瞻限幅器与 float 参考链路（链路 5）；
@@ -56,7 +56,7 @@ make debug    # -O0 -g + ASan/UBSan，调试算法问题时用
 make clean
 ```
 
-或手动：`gcc -O2 -std=c99 -o audio_mix audio_mix.c src/mix_algos.c src/limiter.c src/comp_soft.c src/truepeak.c src/comp_variants.c -lm`
+或手动：`gcc -O2 -std=c99 -o audio_mix src/main.c src/mix_algos.c src/limiter.c src/comp_soft.c src/truepeak.c src/comp_variants.c -lm`
 
 ## 指标说明
 

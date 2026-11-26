@@ -1,5 +1,5 @@
 /*
- * audio_mix.c — 音频混音算法对比 / A/B 试听工具
+ * main.c — 音频混音算法对比 / A/B 试听工具
  * =============================================================================
  *
  * 本程序把一个常被混淆的问题拆开：
@@ -54,8 +54,8 @@
  *
  * 编译：
  *   gcc -O2 -std=c99 -o audio_mix \
- *       audio_mix.c src/mix_algos.c src/limiter.c src/comp_soft.c \
- *       src/truepeak.c -lm
+ *       src/main.c src/mix_algos.c src/limiter.c src/comp_soft.c \
+ *       src/truepeak.c src/comp_variants.c -lm
  *
  * =============================================================================
  */
@@ -66,11 +66,11 @@
 #include <string.h>
 #include <math.h>
 
-#include "src/mix_algos.h"
-#include "src/limiter.h"
-#include "src/comp_soft.h"
-#include "src/truepeak.h"
-#include "src/comp_variants.h"
+#include "mix_algos.h"
+#include "limiter.h"
+#include "comp_soft.h"
+#include "truepeak.h"
+#include "comp_variants.h"
 
 #ifdef _WIN32
 #include <windows.h>

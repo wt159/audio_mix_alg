@@ -1,6 +1,6 @@
 # AGENTS.md
 
-C99 离线音频混音算法对比/A-B 试听工具，仅依赖 libm，不是实时混音库。入口 `audio_mix.c`（指标、WAV I/O、合成素材、表格输出、`main()`）；被测算法在 `src/mix_algos.{c,h}`，前瞻限幅器与 float 参考链路在 `src/limiter.{c,h}`。源码注释、README、CLI 输出均为中文；新增注释和文档用中文，标识符用英文。
+C99 离线音频混音算法对比/A-B 试听工具，仅依赖 libm，不是实时混音库。入口 `src/main.c`（指标、WAV I/O、合成素材、表格输出、`main()`）；被测算法在 `src/mix_algos.{c,h}`，前瞻限幅器与 float 参考链路在 `src/limiter.{c,h}`。源码注释、README、CLI 输出均为中文；新增注释和文档用中文，标识符用英文。
 
 ## 构建与验证
 
@@ -14,7 +14,7 @@ C99 离线音频混音算法对比/A-B 试听工具，仅依赖 libm，不是实
 
 ## 代码地图
 
-`audio_mix.c` 按编号分节：0 工具、3 指标、4 WAV I/O、5 合成素材、6 表格输出、7 `main()`。算法语义和指标定义见 `README.md` 与入口文件头注释：
+`src/main.c` 按编号分节：0 工具、3 指标、4 WAV I/O、5 合成素材、6 表格输出、7 `main()`。算法语义和指标定义见 `README.md` 与入口文件头注释：
 
 - `src/mix_algos.c`：逐样本公式（线性硬饱和、平均、防削波、contra、tanh 软饱和、μ/A 律对照），签名统一；
 - `src/limiter.c`：前瞻限幅器状态机（`limiter_t`，不对外暴露）+ 参考链路 `mix_float_limiter`。
