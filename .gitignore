@@ -3,3 +3,4 @@ audio_mix_out/
 .pi/
 __pycache__/
 listen_package/**/*.wav
+.ruff_cache/
