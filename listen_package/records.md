@@ -20,11 +20,11 @@
 
 ## 第 3 听 · `g3_voice/`（5 轮）
 
-- 轮 1（`GWN` vs `RGK`）：选 → ______
-- 轮 2（`CUK` vs `NRN`）：选 → ______
-- 轮 3（`FHV` vs `MCU`）：选 → ______
-- 轮 4（`TFL` vs `UHQ`）：选 → ______
-- 轮 5（`LQY` vs `PLD`）：选 → ______
+- 轮 1（`GWN` vs `RGK`）：选 → `GWN`
+- 轮 2（`CUK` vs `NRN`）：选 → `NRN`
+- 轮 3（`FHV` vs `MCU`）：选 → `MCU`
+- 轮 4（`TFL` vs `UHQ`）：选 → `TFL`
+- 轮 5（`LQY` vs `PLD`）：选 → `PLD`
 
 ## 第 4 听 · `g2_music/`（5 轮）
 
