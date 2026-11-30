@@ -1,7 +1,7 @@
 # 盲听文件包（票 #26/#25；协议 = 票 #25 决议（第三批四组，无探索组））
 
 > **WAV 不入库**：包内 WAV（含 `.content/`）已退出 git 跟踪，只留本文档三件，按 seed 用
-> `tools/make_listen_package.py` 重建（seed 保管位置见 `docs/spec/algo-registry.md` §3）。
+> `tools/make_listen_package.py` 重建（seed 明文见 `docs/spec/algo-registry.md` §3.1.1）。
 > 工作区文件原地未动，试听不受影响。
 
 对比混音处理链路的听感。判定全部完成前，不要寻找或打开解盲钥匙（生成后已移出仓库，不随包分发），
@@ -43,5 +43,5 @@
 
 ## 复现
 
-本包由 `tools/make_listen_package.py` 以记录在钥匙里的 seed 生成；同 seed 重跑目录与
+本包由 `tools/make_listen_package.py` 以 §3.1.1 记录的 seed 生成；同 seed 重跑目录与
 音频逐字节一致（工具为确定性 C 代码，无随机性）。

@@ -133,6 +133,8 @@ def main() -> int:
                     help="钉住的块（逗号分隔，如 g4_music,g4_voice）：代号、摆位、音频与判定记录原样保留")
     ap.add_argument("--pin-pkg", default=None, help="旧包目录（与 --pin-blocks 合用，读 .content 与 records.md）")
     ap.add_argument("--pin-key", default=None, help="旧钥匙（与 --pin-blocks 合用，取钉住块的代号与组指派）")
+    ap.add_argument("--no-content", action="store_true",
+                    help=".content/ 只作硬链接源，生成后删除（票 #34：解盲后无保密意义，真源可由 seed 重建）")
     args = ap.parse_args()
     seed = args.seed if args.seed is not None else secrets.randbits(48)
     rng = random.Random(seed)
@@ -149,6 +151,12 @@ def main() -> int:
         if not args.force:
             print("listen_package/ 已存在；确认无误可加 --force 覆盖", file=sys.stderr)
             return 1
+        # 已落笔的判定表是档案：重建会把它清成空表（票 #34 教训）。钉住块不会被重写，
+        # 但也拦不住「整包重出」这种误操作，所以这里硬性拦一道。
+        wrote = filled_rounds(os.path.join(PKG, "records.md"))
+        if wrote and not args.pin_blocks:
+            sys.exit(f"error: listen_package/records.md 已有 {wrote} 条判定记录，重建会销毁它；\n"
+                     f"       如需保留请用 --pin-blocks，或先备份 records.md")
         fs_rmtree(PKG)
     ensure_dir(PKG)
     ensure_dir(CONTENT)
@@ -344,6 +352,9 @@ def main() -> int:
         if d > 0.01:
             sys.exit(f"error: 响度未拉平 {rk['block']}/round{rk['round']}: {d:.3f} dB")
 
+    if args.no_content:      # 硬链接已就位，删源不动 round 目录内容（票 #34）
+        fs_rmtree(CONTENT)
+
     print(f"seed={seed}")
     print(f"blocks={len(cells)} rounds/block={N_ROUNDS} explore_dirs={len(explore_key)} total_code_files={len(all_codes)}")
     if args.batch3:
@@ -355,6 +366,16 @@ def main() -> int:
     print(f"package={PKG}")
     print(f"key={key_out}（判完前勿开）")
     return 0
+
+
+def filled_rounds(path):
+    """数一数 records.md 里已经落笔的判定条数（空表或文件不存在返回 0）。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return 0
+    return len(re.findall(r"选 → `[A-Z]{3}`", text))
 
 
 def split_records_sections(text):
