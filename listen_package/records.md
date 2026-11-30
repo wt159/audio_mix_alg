@@ -28,11 +28,11 @@
 
 ## 第 4 听 · `g4_music/`（5 轮）
 
-- 轮 1（`SJC` vs `URJ`）：选 → ______
-- 轮 2（`SYW` vs `ZHM`）：选 → ______
-- 轮 3（`VJR` vs `XNM`）：选 → ______
-- 轮 4（`HKE` vs `SWJ`）：选 → ______
-- 轮 5（`YPY` vs `YQK`）：选 → ______
+- 轮 1（`SJC` vs `URJ`）：选 → `SJC`
+- 轮 2（`SYW` vs `ZHM`）：选 → `ZHM`
+- 轮 3（`VJR` vs `XNM`）：选 → `XNM`
+- 轮 4（`HKE` vs `SWJ`）：选 → `HKE`
+- 轮 5（`YPY` vs `YQK`）：选 → `YQK`
 
 ## 第 5 听 · `g2_voice/`（5 轮）
 
@@ -60,11 +60,11 @@
 
 ## 第 8 听 · `g4_voice/`（5 轮）
 
-- 轮 1（`PMK` vs `VJE`）：选 → ______
-- 轮 2（`CYC` vs `RLR`）：选 → ______
-- 轮 3（`EDE` vs `NET`）：选 → ______
-- 轮 4（`RPM` vs `UYV`）：选 → ______
-- 轮 5（`CQC` vs `UGM`）：选 → ______
+- 轮 1（`PMK` vs `VJE`）：选 → `VJE`
+- 轮 2（`CYC` vs `RLR`）：选 → `CYC`
+- 轮 3（`EDE` vs `NET`）：选 → `EDE`
+- 轮 4（`RPM` vs `UYV`）：选 → `UYV`
+- 轮 5（`CQC` vs `UGM`）：选 → `CQC`
 
 ---
 解盲后才填：每块选的是基准还是被测（由 agent 依钥匙解码）。
