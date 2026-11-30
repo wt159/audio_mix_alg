@@ -38,11 +38,11 @@
 
 ## 第 5 听 · `g1_music/`（5 轮）
 
-- 轮 1（`UDC` vs `ZCR`）：选 → ______
-- 轮 2（`ESK` vs `MPE`）：选 → ______
-- 轮 3（`HDP` vs `VJU`）：选 → ______
-- 轮 4（`LQN` vs `YPR`）：选 → ______
-- 轮 5（`KCR` vs `RQY`）：选 → ______
+- 轮 1（`UDC` vs `ZCR`）：选 → `ZCR`
+- 轮 2（`ESK` vs `MPE`）：选 → `ESK`
+- 轮 3（`HDP` vs `VJU`）：选 → `VJU`
+- 轮 4（`LQN` vs `YPR`）：选 → `YPR`
+- 轮 5（`KCR` vs `RQY`）：选 → `RQY`
 
 ## 第 6 听 · `g1_voice/`（5 轮）
 
