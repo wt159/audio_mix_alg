@@ -4,3 +4,4 @@ audio_mix_out/
 __pycache__/
 listen_package/**/*.wav
 .ruff_cache/
+listen_package.key.json

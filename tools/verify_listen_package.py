@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# 盲听包完整性核验（票 #20 验收工具；票 #26 起支持第三批包）。
+# 盲听包完整性核验（票 #20 验收工具；票 #26 起支持第三批包；票 #35 起含响度拉平）。
 # 用法：python3 tools/verify_listen_package.py <listen_package.key.json>
-# 自己重跑 audio_mix 得到链路哈希表（工具确定性），对照钥匙逐一核对包内代号；
-# 输出只含检查数与 PASS/FAIL，不打印任何代号→链路映射。
+# 自己重跑 audio_mix 得到链路音频（工具确定性），再按钥匙 pair_gain_db 施加与生成器
+# 相同的纯衰减，对照包内代号逐一核对；输出只含检查数与 PASS/FAIL，不打印任何代号→链路映射。
 # 钥匙 groups[g].basis 缺省 = 上批 basis（[1] 线性相加）；指定时按组取基准链（第三批
 # g1–g3 基准 = [8] softknee、g4 基准 = [6] tanh，票 #25）。
 
@@ -12,6 +12,9 @@ import os
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import listen_level as level  # noqa: E402  （与生成器共用同一拉平实现）
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKG = os.path.join(REPO, "listen_package")
@@ -46,9 +49,11 @@ def main():
     fails = []
     counter = [0]
 
-    # 重跑工具得链路哈希表（确定性，见票 #20 复现说明）
+    # 按钥匙的分对增益重算期望字节（票 #35：包内是拉平后的音频，不是工具原输出）
     chain_files = key["chain_files"]
-    build = {}
+    gains = key.get("pair_gain_db", {})
+    paths = {}          # (material, chain) -> 工具输出路径
+    expected = {}       # (material, chain, gain_db) -> sha256（拉平后字节）
     for m in key["materials"]:
         src = os.path.join(REPO, key["materials"][m])
         try:
@@ -58,7 +63,22 @@ def main():
                            cwd=REPO, check=True)
         except (OSError, subprocess.CalledProcessError) as e:
             sys.exit(f"error: audio_mix rebuild failed for {m}: {e}")
-        build[m] = {c: sha256(os.path.join(outdir, f)) for c, f in chain_files.items()}
+        for c, f in chain_files.items():
+            paths[(m, c)] = os.path.join(outdir, f)
+
+    def want(m, chain, db):
+        """预期字节：零增益就是工具原输出（含原始头）；非零增益按拉平后重打包。"""
+        if db == 0.0:
+            return sha256(paths[(m, chain)])
+        key3 = (m, chain, db)
+        if key3 not in expected:
+            expected[key3] = hashlib.sha256(
+                level.wav_file_bytes(paths[(m, chain)], db)).hexdigest()
+        return expected[key3]
+
+    def chains_of(gname):
+        entry = key["groups"][gname]
+        return entry.get("basis", "basis"), entry["variant"]
 
     seen_basis = {}
     for rk in key["rounds"]:
@@ -67,22 +87,29 @@ def main():
         fv = os.path.join(rdir, rk["variant_code"] + ".wav")
         m = "voice" if rk["block"].endswith("voice") else "music"
         gname = rk["block"].split("_")[0]
-        basis_chain = key["groups"][gname].get("basis", "basis")   # 上批=basis；第三批按组配置
-        check(sha256(fb) == build[m][basis_chain], f"basis->{basis_chain} {rdir}", fails, counter)
-        variant = key["groups"][gname]["variant"]
-        check(sha256(fv) == build[m][variant], f"variant {rdir}", fails, counter)
+        basis_chain, variant = chains_of(gname)
+        g = gains.get(rk["block"], {})
+        db_b, db_v = g.get("basis", 0.0), g.get("variant", 0.0)
+        check(sha256(fb) == want(m, basis_chain, db_b), f"basis->{basis_chain} {rdir}", fails, counter)
+        check(sha256(fv) == want(m, variant, db_v), f"variant {rdir}", fails, counter)
         check(sha256(fv) != sha256(fb), f"distinct {rdir}", fails, counter)
-        seen_basis.setdefault((m, basis_chain), set()).add(sha256(fb))
+        seen_basis.setdefault((m, basis_chain, db_b), set()).add(sha256(fb))
+        # 响度拉平（票 #35）：同一判定位两段 RMS 必须相等
+        a, _ = level.read_wav(fb)
+        b, _ = level.read_wav(fv)
+        check(abs(level.rms_db(a) - level.rms_db(b)) <= 0.01,
+              f"level-match {rdir}", fails, counter)
 
-    for (m, chain), hs in seen_basis.items():
-        check(len(hs) == 1, f"basis-consistency {chain}/{m}", fails, counter)
+    # 同一基准链且同一增益（票 #35 拉平后每块增益可不同）必须得到同一字节
+    for (m, chain, db), hs in seen_basis.items():
+        check(len(hs) == 1, f"basis-consistency {chain}/{m} @{db:.2f}dB", fails, counter)
 
     for ek in key.get("explore", []):
         d = os.path.join(PKG, ek["dir"])
         m = ek["material"]
-        check(sha256(os.path.join(d, ek["float_code"] + ".wav")) == build[m]["float"],
+        check(sha256(os.path.join(d, ek["float_code"] + ".wav")) == want(m, "float", 0.0),
               f"explore-float {d}", fails, counter)
-        check(sha256(os.path.join(d, ek["truepeak_code"] + ".wav")) == build[m]["truepeak"],
+        check(sha256(os.path.join(d, ek["truepeak_code"] + ".wav")) == want(m, "truepeak", 0.0),
               f"explore-tp {d}", fails, counter)
 
     for blk in {rk["block"] for rk in key["rounds"]}:

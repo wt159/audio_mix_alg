@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
 # 盲听文件包生成器（wayfinder 票 #20；协议 = 票 #19 决议）。
 # 用法：python3 tools/make_listen_package.py [--seed N] [--force] [--batch3]
+#                                     [--key-out PATH] [--pin-pkg DIR --pin-key PATH --pin-blocks B1,B2]
 #   缺省 = 上批（[7]/[8]/[9] vs [1] + 探索组，票 #19 协议，行为不变）；
 #   --batch3 = 第三批四组（票 #25：[13][14][15] vs [8]、[12] vs [6]，无探索组）。
+#   --pin-* = 保留指定块的代号与音频（判定已落笔不改；票 #35）。
+# 响度：工具 --match -18 只衰减不提升，两条链都低于目标时不会拉平，故生成器
+#       再做一次 pair-min 纯衰减拉平（见 tools/listen_level.py，票 #35）。
 # 可复现：同 seed 重跑目录结构与音频逐字节一致（音频由确定性 C 工具生成）。
 
 import argparse
 import json
 import os
 import random
+import re
 import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
 from itertools import product
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import listen_level as level  # noqa: E402  （同目录工具模块，与核验脚本共用）
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKG = os.path.join(REPO, "listen_package")
@@ -119,6 +127,12 @@ def main() -> int:
     ap.add_argument("--force", action="store_true", help="覆盖已存在的 listen_package/")
     ap.add_argument("--batch3", action="store_true",
                     help="第三批四组协议（票 #25：[13][14][15] vs [8]、[12] vs [6]，无探索组）")
+    ap.add_argument("--key-out", default=None,
+                    help="钥匙输出路径（缺省仓库根 listen_package.key.json；第三批建议写到仓库外）")
+    ap.add_argument("--pin-blocks", default=None,
+                    help="钉住的块（逗号分隔，如 g4_music,g4_voice）：代号、摆位、音频与判定记录原样保留")
+    ap.add_argument("--pin-pkg", default=None, help="旧包目录（与 --pin-blocks 合用，读 .content 与 records.md）")
+    ap.add_argument("--pin-key", default=None, help="旧钥匙（与 --pin-blocks 合用，取钉住块的代号与组指派）")
     args = ap.parse_args()
     seed = args.seed if args.seed is not None else secrets.randbits(48)
     rng = random.Random(seed)
@@ -143,29 +157,94 @@ def main() -> int:
     src = {m: run_tool(m, chain_files) for m in MATERIALS}
 
     # 2) 组 ↔ 链路随机指派；块（组×素材）听序随机
-    rng.shuffle(group_specs)
-    group_map = {f"g{i + 1}": group_specs[i] for i in range(len(group_specs))}
+    #    钉住的块（--pin-blocks）沿用旧包的组指派、代号与摆位：判定已落笔不改（票 #35）。
+    pinned = set(filter(None, (args.pin_blocks or "").split(",")))
+    old_key = None
+    old_records = ""
+    if pinned:
+        if not args.batch3:
+            sys.exit("error: --pin-blocks 仅用于 --batch3 包")
+        if not (args.pin_pkg and args.pin_key):
+            sys.exit("error: --pin-blocks 需同时给 --pin-pkg 与 --pin-key")
+        if os.path.realpath(args.pin_pkg) == os.path.realpath(PKG):
+            sys.exit("error: --pin-pkg 不能指向正在重建的 listen_package/")
+        try:
+            with open(args.pin_key, encoding="utf-8") as f:
+                old_key = json.load(f)
+            with open(os.path.join(args.pin_pkg, "records.md"), encoding="utf-8") as f:
+                old_records = f.read()
+        except (OSError, ValueError) as e:
+            sys.exit(f"error: 读旧包/旧钥匙失败: {e}")
+        missing = pinned - {rk["block"] for rk in old_key["rounds"]}
+        if missing:
+            sys.exit(f"error: 旧钥匙里没有这些块: {sorted(missing)}")
+
+    spec_by_variant = {s["variant"]: s for s in group_specs}
+    if old_key:                                    # 钉住的组沿用旧指派，其余组吃剩下的 spec
+        group_map = {}
+        for gname in sorted({b.split("_")[0] for b in pinned}):
+            entry = old_key["groups"][gname]
+            spec = dict(spec_by_variant[entry["variant"]])
+            spec["basis"] = entry.get("basis", "basis")
+            group_map[gname] = spec
+        taken = {s["variant"] for s in group_map.values()}
+        rest_specs = [s for s in group_specs if s["variant"] not in taken]
+        rest_groups = [g for g in (f"g{i + 1}" for i in range(len(group_specs))) if g not in group_map]
+        rng.shuffle(rest_specs)
+        group_map.update(zip(rest_groups, rest_specs, strict=True))
+    else:
+        rng.shuffle(group_specs)
+        group_map = {f"g{i + 1}": group_specs[i] for i in range(len(group_specs))}
     cells = [(g, m) for g in group_map for m in MATERIALS]
-    rng.shuffle(cells)
+    if old_key:                                    # 钉住的块保持原位（records 的「第 N 听」编号不变）
+        fixed = {i: blk for i, blk in enumerate(old_key["listening_order"]) if blk in pinned}
+        free = [f"{g}_{m}" for g, m in cells if f"{g}_{m}" not in pinned]
+        rng.shuffle(free)
+        cells = [tuple((fixed[i] if i in fixed else free.pop(0)).split("_", 1))
+                 for i in range(len(cells))]
+    else:
+        rng.shuffle(cells)
 
     # 3) 内容文件（真实文件，中性命名）+ 每轮硬链接随机代号摆位
-    used = set()
+    #    未钉住的块在此做 pair-min 纯衰减拉平（票 #35）：工具侧 --match -18 只衰减不提升，
+    #    两条链自然电平都低于目标时不会拉平，包里会残留 0.72–3.01 dB 电平差。
+    pinned_rounds = {}
+    for rk in (old_key["rounds"] if old_key else []):
+        if rk["block"] in pinned:
+            pinned_rounds.setdefault(rk["block"], {})[rk["round"]] = rk
+    used = {c for rk in pinned_rounds.values() for e in rk.values()
+            for c in (e["basis_code"], e["variant_code"])}
     content_files = []
     rounds_key = []
+    pair_gain = {}
     for g, m in cells:
         gdir = f"{g}_{m}"
         p = os.path.join(CONTENT, f"{gdir}_p.wav")
         q = os.path.join(CONTENT, f"{gdir}_q.wav")
-        shutil.copyfile(src[m][group_map[g]["basis"]], p)
-        shutil.copyfile(src[m][group_map[g]["variant"]], q)
+        if gdir in pinned:      # 钉住：直接拷旧包 .content（字节不变，判定已落笔不改）
+            for name, dst in (("p", p), ("q", q)):
+                src_file = os.path.join(args.pin_pkg, ".content", f"{gdir}_{name}.wav")
+                if not os.path.isfile(src_file):
+                    sys.exit(f"error: 旧包缺文件: {src_file}")
+                shutil.copyfile(src_file, dst)
+            pair_gain[gdir] = {"basis": 0.0, "variant": 0.0}
+        else:
+            shutil.copyfile(src[m][group_map[g]["basis"]], p)
+            shutil.copyfile(src[m][group_map[g]["variant"]], q)
+            ga, gb = level.level_pair(p, q)
+            pair_gain[gdir] = {"basis": ga, "variant": gb}
         content_files += [p, q]
         for r in range(1, N_ROUNDS + 1):
-            code_p, code_q = fresh_codes(rng, 2, used)
+            if gdir in pinned:
+                rk = pinned_rounds[gdir][r]
+                basis_code, variant_code = rk["basis_code"], rk["variant_code"]
+            else:
+                code_p, code_q = fresh_codes(rng, 2, used)
+                basis_is_p = rng.randrange(2) == 0
+                basis_code = code_p if basis_is_p else code_q
+                variant_code = code_q if basis_is_p else code_p
             rdir = os.path.join(PKG, gdir, f"round{r}")
             ensure_dir(rdir)
-            basis_is_p = rng.randrange(2) == 0
-            basis_code = code_p if basis_is_p else code_q
-            variant_code = code_q if basis_is_p else code_p
             os.link(p, os.path.join(rdir, basis_code + ".wav"))
             os.link(q, os.path.join(rdir, variant_code + ".wav"))
             rounds_key.append({"block": gdir, "round": r,
@@ -213,13 +292,20 @@ def main() -> int:
         "listening_order": listen_order,
         "rounds": rounds_key,
         "explore": explore_key,
+        "pair_gain_db": pair_gain,      # 每对两段施加的纯衰减（票 #35；生成器与核验共用）
     }
     if args.batch3:
         key["batch"] = 3
-    write_text(KEY_PATH, json.dumps(key, ensure_ascii=False, indent=2) + "\n")
+    if pinned:
+        key["pinned_blocks"] = sorted(pinned)     # 代号/音频沿用旧包，未重新随机
+    key_out = args.key_out or KEY_PATH
+    key_dir = os.path.dirname(os.path.abspath(key_out))
+    if key_dir:
+        ensure_dir(key_dir)
+    write_text(key_out, json.dumps(key, ensure_ascii=False, indent=2) + "\n")
 
     # 6) 试听指引 / 记录表 / 署名
-    write_docs(listen_order, batch3=args.batch3)
+    write_docs(listen_order, batch3=args.batch3, pinned=pinned, old_records=old_records)
 
     # 7) 静默自检（按计划结构核对，不打印任何代号→链路对应）
     all_codes = [c for rk in rounds_key for c in (rk["basis_code"], rk["variant_code"])]
@@ -247,17 +333,53 @@ def main() -> int:
         if st.st_nlink < 2:
             sys.exit(f"error: hard link not in place: {p}")
 
+    # 8) 响度自检：每个判定位两段 RMS 差必须 ≤0.01 dB（票 #35 验收；只打印差，不打印对应）
+    worst = 0.0
+    for rk in rounds_key:
+        rdir = os.path.join(PKG, rk["block"], f"round{rk['round']}")
+        a, _ = level.read_wav(os.path.join(rdir, rk["basis_code"] + ".wav"))
+        b, _ = level.read_wav(os.path.join(rdir, rk["variant_code"] + ".wav"))
+        d = abs(level.rms_db(a) - level.rms_db(b))
+        worst = max(worst, d)
+        if d > 0.01:
+            sys.exit(f"error: 响度未拉平 {rk['block']}/round{rk['round']}: {d:.3f} dB")
+
     print(f"seed={seed}")
     print(f"blocks={len(cells)} rounds/block={N_ROUNDS} explore_dirs={len(explore_key)} total_code_files={len(all_codes)}")
     if args.batch3:
         print("batch=3（票 #25：4 组 × 2 素材 × 5 轮 = 40 判定位，无探索组）")
+    print(f"pair-min 拉平：{len(pair_gain)} 块，最大剩余 RMS 差 {worst:.4f} dB")
+    if pinned:
+        print(f"pinned={sorted(pinned)}（代号/音频/判定记录原样保留）")
     print("listen_order=" + " -> ".join(listen_order))
     print(f"package={PKG}")
-    print(f"key={KEY_PATH}（判完前勿开）")
+    print(f"key={key_out}（判完前勿开）")
     return 0
 
 
-def write_docs(listen_order: list, batch3: bool = False) -> None:
+def split_records_sections(text):
+    """把 records.md 拆成 {块名: 段文本}（只认「## 第 N 听 · `块/`」开头的段）。"""
+    out = {}
+    cur_name, cur = None, []
+    for line in text.splitlines():
+        if line.startswith("## "):
+            if cur_name:
+                out[cur_name] = "\n".join(cur)
+            m = re.search(r"`([A-Za-z0-9_]+)/`", line)
+            cur_name, cur = (m.group(1) if m else None), [line]
+        elif cur_name and line.startswith("---"):
+            out[cur_name] = "\n".join(cur)
+            cur_name, cur = None, []
+        elif cur_name is not None:
+            cur.append(line)
+    if cur_name:
+        out[cur_name] = "\n".join(cur)
+    return out
+
+
+def write_docs(listen_order: list, batch3: bool = False,
+               pinned=None, old_records: str = "") -> None:
+    pinned = set(pinned or ())
     read_lines = []
     for i, blk in enumerate(listen_order, 1):
         kind = "探索组（两问）" if blk.startswith("explore") else "正式块（5 轮强制选择）"
@@ -277,6 +399,10 @@ def write_docs(listen_order: list, batch3: bool = False) -> None:
         explore_lines = (f"- 探索组（{len(read_lines)-1}–{len(read_lines)}）在正式块**全部判完后**再听，"
                          f"答两问 + 自由评语：\n{qblock}\n")
     readme = f"""# 盲听文件包（票 {ticket}；协议 = {proto}）
+
+> **WAV 不入库**：包内 WAV（含 `.content/`）已退出 git 跟踪，只留本文档三件，按 seed 用
+> `tools/make_listen_package.py` 重建（seed 保管位置见 `docs/spec/algo-registry.md` §3）。
+> 工作区文件原地未动，试听不受影响。
 
 对比混音处理链路的听感。判定全部完成前，不要寻找或打开解盲钥匙（{key_note}），
 也不要去翻 `docs/spec/algo-registry.md` §6、`src/` 源码或 git 历史对号——
@@ -298,8 +424,9 @@ def write_docs(listen_order: list, batch3: bool = False) -> None:
 
 - 正式块（1–{len(read_lines)}）每块 5 轮，判定写进 `records.md` 对应行。
 {explore_lines}- 块间换耳休息 ≥10 分钟；可分多次/分天听完，不要求一气呵成。
-- 播放：任意支持 WAV 的播放器，同轮两文件来回切即可；素材 44.1 kHz / 16-bit / 单声道，
-  均经 `--match -18` 响度对齐（对齐后差异只反映失真与动态）。
+- 播放：任意支持 WAV 的播放器，同轮两文件来回切即可；素材 44.1 kHz / 16-bit / 单声道。
+  **每轮两段已拉到等 RMS**（工具 `--match -18` 只衰减不提升，未达目标电平的链路不提升，
+  故再由生成器按 pair-min 纯衰减拉平；票 #35），差异只反映失真与动态，不反映响度。
 - 素材与人声段署名见 `CREDITS.md`。
 
 ## 判完之后
@@ -316,9 +443,14 @@ def write_docs(listen_order: list, batch3: bool = False) -> None:
 
     rec = ["# 判定记录表（落笔不改）", "",
            "（判完由 agent 依钥匙解盲，流程沿票 #21 体例）", ""]
+    keep = split_records_sections(old_records) if pinned else {}
     for i, blk in enumerate(listen_order, 1):
         rdir = os.path.join(PKG, blk)
         codes_here = dir_codes(rdir)
+        if blk in pinned and blk in keep:        # 钉住块：判定已落笔，整段原样保留（票 #35）
+            rec.append(keep[blk].rstrip())
+            rec.append("")
+            continue
         if blk.startswith("explore"):
             rec += [f"## 第 {i} 听 · `{blk}/`（探索组）", "",
                     f"代号：`{codes_here[0]}` / `{codes_here[1]}`", ""]

@@ -2,69 +2,69 @@
 
 （判完由 agent 依钥匙解盲，流程沿票 #21 体例）
 
-## 第 1 听 · `g3_voice/`（5 轮）
+## 第 1 听 · `g4_voice/`（5 轮）
 
-- 轮 1（`RWT` vs `YYQ`）：选 → ______
-- 轮 2（`PTE` vs `QJD`）：选 → ______
-- 轮 3（`MYU` vs `YNJ`）：选 → ______
-- 轮 4（`LPK` vs `UYT`）：选 → ______
-- 轮 5（`KCL` vs `NCZ`）：选 → ______
+- 轮 1（`CEG` vs `NYP`）：选 → ______
+- 轮 2（`CGX` vs `FNK`）：选 → ______
+- 轮 3（`QEX` vs `YVK`）：选 → ______
+- 轮 4（`ESJ` vs `QSY`）：选 → ______
+- 轮 5（`JPQ` vs `KHP`）：选 → ______
 
-## 第 2 听 · `g1_voice/`（5 轮）
+## 第 2 听 · `g3_music/`（5 轮）
 
-- 轮 1（`FDT` vs `HWS`）：选 → ______
-- 轮 2（`PXF` vs `RSU`）：选 → ______
-- 轮 3（`CYD` vs `XGW`）：选 → ______
-- 轮 4（`GPP` vs `YJY`）：选 → ______
-- 轮 5（`NNY` vs `WJD`）：选 → ______
+- 轮 1（`SME` vs `XNN`）：选 → ______
+- 轮 2（`HGV` vs `LDM`）：选 → ______
+- 轮 3（`ENV` vs `JUU`）：选 → ______
+- 轮 4（`CWY` vs `FVD`）：选 → ______
+- 轮 5（`NPY` vs `XEJ`）：选 → ______
 
-## 第 3 听 · `g1_music/`（5 轮）
+## 第 3 听 · `g3_voice/`（5 轮）
 
-- 轮 1（`HWY` vs `XTZ`）：选 → ______
-- 轮 2（`LET` vs `MSK`）：选 → ______
-- 轮 3（`CYV` vs `HVG`）：选 → ______
-- 轮 4（`RTD` vs `YKN`）：选 → ______
-- 轮 5（`DNF` vs `WQY`）：选 → ______
+- 轮 1（`GWN` vs `RGK`）：选 → ______
+- 轮 2（`CUK` vs `NRN`）：选 → ______
+- 轮 3（`FHV` vs `MCU`）：选 → ______
+- 轮 4（`TFL` vs `UHQ`）：选 → ______
+- 轮 5（`LQY` vs `PLD`）：选 → ______
 
-## 第 4 听 · `g4_music/`（5 轮）
+## 第 4 听 · `g2_music/`（5 轮）
 
-- 轮 1（`SJC` vs `URJ`）：选 → `SJC`
-- 轮 2（`SYW` vs `ZHM`）：选 → `ZHM`
-- 轮 3（`VJR` vs `XNM`）：选 → `XNM`
-- 轮 4（`HKE` vs `SWJ`）：选 → `HKE`
-- 轮 5（`YPY` vs `YQK`）：选 → `YQK`
+- 轮 1（`PES` vs `XVF`）：选 → ______
+- 轮 2（`KRV` vs `NWZ`）：选 → ______
+- 轮 3（`DHE` vs `WTQ`）：选 → ______
+- 轮 4（`MMT` vs `SKE`）：选 → ______
+- 轮 5（`XWR` vs `YKS`）：选 → ______
 
-## 第 5 听 · `g2_voice/`（5 轮）
+## 第 5 听 · `g1_music/`（5 轮）
 
-- 轮 1（`DHY` vs `YKM`）：选 → ______
-- 轮 2（`ENL` vs `JVV`）：选 → ______
-- 轮 3（`EDN` vs `NFJ`）：选 → ______
-- 轮 4（`TKZ` vs `VQL`）：选 → ______
-- 轮 5（`NPL` vs `YZU`）：选 → ______
+- 轮 1（`UDC` vs `ZCR`）：选 → ______
+- 轮 2（`ESK` vs `MPE`）：选 → ______
+- 轮 3（`HDP` vs `VJU`）：选 → ______
+- 轮 4（`LQN` vs `YPR`）：选 → ______
+- 轮 5（`KCR` vs `RQY`）：选 → ______
 
-## 第 6 听 · `g2_music/`（5 轮）
+## 第 6 听 · `g1_voice/`（5 轮）
 
-- 轮 1（`CFS` vs `VDL`）：选 → ______
-- 轮 2（`HQR` vs `XUX`）：选 → ______
-- 轮 3（`CHX` vs `GTK`）：选 → ______
-- 轮 4（`FPZ` vs `GJR`）：选 → ______
-- 轮 5（`LEG` vs `VNV`）：选 → ______
+- 轮 1（`DNS` vs `ETE`）：选 → ______
+- 轮 2（`DDS` vs `DXU`）：选 → ______
+- 轮 3（`DSC` vs `UVK`）：选 → ______
+- 轮 4（`QXV` vs `ZUQ`）：选 → ______
+- 轮 5（`NXF` vs `PEX`）：选 → ______
 
-## 第 7 听 · `g3_music/`（5 轮）
+## 第 7 听 · `g2_voice/`（5 轮）
 
-- 轮 1（`RPS` vs `TFP`）：选 → ______
-- 轮 2（`YFH` vs `ZKF`）：选 → ______
-- 轮 3（`PDW` vs `PRZ`）：选 → ______
-- 轮 4（`KLV` vs `ZZT`）：选 → ______
-- 轮 5（`DTS` vs `MJW`）：选 → ______
+- 轮 1（`JQP` vs `VMF`）：选 → ______
+- 轮 2（`WYV` vs `ZQZ`）：选 → ______
+- 轮 3（`RLJ` vs `ZMC`）：选 → ______
+- 轮 4（`HQZ` vs `HRY`）：选 → ______
+- 轮 5（`DGU` vs `SGG`）：选 → ______
 
-## 第 8 听 · `g4_voice/`（5 轮）
+## 第 8 听 · `g4_music/`（5 轮）
 
-- 轮 1（`PMK` vs `VJE`）：选 → `VJE`
-- 轮 2（`CYC` vs `RLR`）：选 → `CYC`
-- 轮 3（`EDE` vs `NET`）：选 → `EDE`
-- 轮 4（`RPM` vs `UYV`）：选 → `UYV`
-- 轮 5（`CQC` vs `UGM`）：选 → `CQC`
+- 轮 1（`GXU` vs `MPM`）：选 → ______
+- 轮 2（`HJN` vs `WUF`）：选 → ______
+- 轮 3（`EKC` vs `RPP`）：选 → ______
+- 轮 4（`DFQ` vs `VNK`）：选 → ______
+- 轮 5（`VQR` vs `ZWQ`）：选 → ______
 
 ---
 解盲后才填：每块选的是基准还是被测（由 agent 依钥匙解码）。
