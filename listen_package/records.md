@@ -4,11 +4,11 @@
 
 ## 第 1 听 · `g4_voice/`（5 轮）
 
-- 轮 1（`CEG` vs `NYP`）：选 → ______
-- 轮 2（`CGX` vs `FNK`）：选 → ______
-- 轮 3（`QEX` vs `YVK`）：选 → ______
-- 轮 4（`ESJ` vs `QSY`）：选 → ______
-- 轮 5（`JPQ` vs `KHP`）：选 → ______
+- 轮 1（`CEG` vs `NYP`）：选 → `NYP`
+- 轮 2（`CGX` vs `FNK`）：选 → `CGX`
+- 轮 3（`QEX` vs `YVK`）：选 → `YVK`
+- 轮 4（`ESJ` vs `QSY`）：选 → `QSY`
+- 轮 5（`JPQ` vs `KHP`）：选 → `JPQ`
 
 ## 第 2 听 · `g3_music/`（5 轮）
 
