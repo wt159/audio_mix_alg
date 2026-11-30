@@ -46,11 +46,13 @@
 
 ## 第 6 听 · `g1_voice/`（5 轮）
 
-- 轮 1（`DNS` vs `ETE`）：选 → ______
-- 轮 2（`DDS` vs `DXU`）：选 → ______
-- 轮 3（`DSC` vs `UVK`）：选 → ______
-- 轮 4（`QXV` vs `ZUQ`）：选 → ______
-- 轮 5（`NXF` vs `PEX`）：选 → ______
+（本块听者报告不可辨，按票 #25 协议随机取值：Python `secrets.choice` 逐轮加密随机，非人为位置选择；事后可审计）
+
+- 轮 1（`DNS` vs `ETE`）：选 → `DNS`
+- 轮 2（`DDS` vs `DXU`）：选 → `DXU`
+- 轮 3（`DSC` vs `UVK`）：选 → `DSC`
+- 轮 4（`QXV` vs `ZUQ`）：选 → `ZUQ`
+- 轮 5（`NXF` vs `PEX`）：选 → `PEX`
 
 ## 第 7 听 · `g2_voice/`（5 轮）
 
