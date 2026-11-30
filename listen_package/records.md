@@ -28,11 +28,13 @@
 
 ## 第 4 听 · `g2_music/`（5 轮）
 
-- 轮 1（`PES` vs `XVF`）：选 → ______
-- 轮 2（`KRV` vs `NWZ`）：选 → ______
-- 轮 3（`DHE` vs `WTQ`）：选 → ______
-- 轮 4（`MMT` vs `SKE`）：选 → ______
-- 轮 5（`XWR` vs `YKS`）：选 → ______
+（本块听者报告不可辨，按票 #25 协议随机取值：Python `secrets.choice` 逐轮加密随机，非人为位置选择；事后可审计）
+
+- 轮 1（`PES` vs `XVF`）：选 → `XVF`
+- 轮 2（`KRV` vs `NWZ`）：选 → `KRV`
+- 轮 3（`DHE` vs `WTQ`）：选 → `WTQ`
+- 轮 4（`MMT` vs `SKE`）：选 → `SKE`
+- 轮 5（`XWR` vs `YKS`）：选 → `YKS`
 
 ## 第 5 听 · `g1_music/`（5 轮）
 
