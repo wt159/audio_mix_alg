@@ -12,11 +12,11 @@
 
 ## 第 2 听 · `g3_music/`（5 轮）
 
-- 轮 1（`SME` vs `XNN`）：选 → ______
-- 轮 2（`HGV` vs `LDM`）：选 → ______
-- 轮 3（`ENV` vs `JUU`）：选 → ______
-- 轮 4（`CWY` vs `FVD`）：选 → ______
-- 轮 5（`NPY` vs `XEJ`）：选 → ______
+- 轮 1（`SME` vs `XNN`）：选 → `SME`
+- 轮 2（`HGV` vs `LDM`）：选 → `LDM`
+- 轮 3（`ENV` vs `JUU`）：选 → `ENV`
+- 轮 4（`CWY` vs `FVD`）：选 → `FVD`
+- 轮 5（`NPY` vs `XEJ`）：选 → `XEJ`
 
 ## 第 3 听 · `g3_voice/`（5 轮）
 
