@@ -135,17 +135,17 @@
 | 名称 | 类型 | 一手出处 | 生态位一句话 | 三轴初评 | 改造代价 |
 |---|---|---|---|---|---|
 | 立体声联动限幅器 | 工具骨架改动 | 无（工业惯例，无单一公式） | 单声道前瞻限幅 → 立体声联动（L/R 增益一致，避免声像漂移） | 指标可比性：中（需立体声残差/dBTP，现有指标需扩展）；实现成本：中；生态位独特性：中 | 需要改 WAV I/O（保留双声道）、改函数签名、改指标计算，估工作量 3–5 天 |
-| M-S 矩阵 + 分别处理 + 反矩阵 | 工具骨架改动 | M-S 矩阵公式：M=(L+R)/2, S=(L−R)/2；L=M+S, R=M−S（标准恒等式，无单一出处） | 单声道处理 → M-S 域处理（中/侧分别限幅/压缩） | 指标可比性：中；实现成本：中；生态位独特性：高（15 条链路无 M-S 处理） | 同上 |
+| M-S 矩阵 + 分别处理 + 反矩阵 | 工具骨架改动 | **ffmpeg** `libavfilter/af_stereotools.c`，`filter_frame()`：`m = (L + R) * 0.5; S = (L - R) * 0.5;`，回矩阵 `l = m*mlev*… + S*slev*…`；AVOption `mlev` / `slev` / `mpan` / `sbal` | 单声道处理 → M-S 域处理（中/侧分别限幅/压缩） | 指标可比性：中；实现成本：中；生态位独特性：高（15 条链路无 M-S 处理） | 同上 |
 
-**轴 B 结论**：立体声/M-S 候选需要改工具骨架（WAV I/O、函数签名、指标计算），且「立体声联动」无单一公式出处（工业惯例）。**M-S 矩阵有明确公式但无「条款/公式号」级出处**，按硬约束标「仅生态位存在证明」单列。**本轴候选不进长表主体**，写入 §3。
+**轴 B 结论**：立体声/M-S 候选需要改工具骨架（WAV I/O、函数签名、指标计算）。**M-S 出处已由票 #40 补齐**（ffmpeg `af_stereotools.c`，含 mid/side 电平与声像四个可调项），不再是「仅生态位存在证明」。但**指标可比性仍是「中」**——现有残差/dBTP/钳位/波峰因数全是单声道指标，要评价 M-S 处理必须先定义双声道指标口径。**本轴候选不进长表主体**，理由从「无出处」改为「需改骨架 + 需扩指标」。
 
 ### 轴 C：频域（多频带）
 
 | 名称 | 类型 | 一手出处 | 生态位一句话 | 三轴初评 | 改造代价 |
 |---|---|---|---|---|---|
-| 2 频段 Linkwitz-Riley 分频 + 独立压缩 + 重组 | 工具骨架改动 | Linkwitz-Riley 分频器：LR2/LR4 传递函数（S. Linkwitz, "Active Crossover Networks for Noncoincident Drivers", JAES 1976, 无公式号但为原始文献） | 全频带压缩 → 分频段独立压缩（低频不触发高频压缩） | 指标可比性：中（需分频段残差，现有指标需扩展）；实现成本：高；生态位独特性：高 | 需要新增分频器模块、改主循环、改指标，估工作量 1–2 周 |
+| 2 频段 Linkwitz-Riley 分频 + 独立压缩 + 重组 | 工具骨架改动 | **JUCE** `modules/juce_dsp/processors/juce_LinkwitzRileyFilter.h`（类 `LinkwitzRileyFilter`，直接以该名命名）；**Faust** `faustlibraries/filters.lib` 的 `lowpassLR4` / `highpassLR4`；原始文献 S. Linkwitz, JAES 1976 | 全频带压缩 → 分频段独立压缩（低频不触发高频压缩） | 指标可比性：中（需分频段残差，现有指标需扩展）；实现成本：高；生态位独特性：高 | 需要新增分频器模块、改主循环、改指标，估工作量 1–2 周 |
 
-**轴 C 结论**：多频带候选实现成本高，且 Linkwitz-Riley 原始文献无「条款/公式号」级公式编号（1976 年 JAES 论文为连续文本）。**本轴候选不进长表主体**，写入 §3。
+**轴 C 结论**：**出处已由票 #40 补齐**——LR4 有现成的命名实现可引（JUCE 的 `LinkwitzRileyFilter` 类、Faust 的 `lowpassLR4`/`highpassLR4`），「原始文献无公式编号」不再构成障碍。**本轴候选仍不进长表主体**，真正理由是三条叠加：实现成本「高」、需新增分频段指标、需新增滤波器组模块。
 
 ### 轴 D：感知响度域（LUFS / BS.1770 门控）
 
@@ -160,10 +160,10 @@
 | 名称 | 类型 | 一手出处 | 生态位一句话 | 三轴初评 | 改造代价 |
 |---|---|---|---|---|---|
 | 侧链 ducking 压缩器 | 动态链路 | Giannoulis et al. 2012 §3.1（侧链输入：「we could instead feed in an arbitrary signal」） | 无 ducking → 音乐在人声出现时自动衰减 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测 ducking 效果）；实现成本：低；生态位独特性：高 | 无需改函数签名（一路作侧链），估工作量 1–2 天 |
-| 等功率 pan law 混音 | 工具骨架改动 | 等功率 pan law：L = cos(θ)·x, R = sin(θ)·x, θ ∈ [0, π/2]（标准恒等式，无单一出处） | 无 pan law → 声像定位 | 指标可比性：中（需立体声指标）；实现成本：低；生态位独特性：中 | 需要改主循环（双声道输出），估工作量 2–3 天 |
-| 等增益 crossfade | 工具骨架改动 | 等增益 crossfade：y = (1−t)·a + t·b, t ∈ [0,1]（线性插值，无单一出处） | 无 crossfade → 两路素材平滑切换 | 指标可比性：高；实现成本：低；生态位独特性：低 | 需要改主循环，估工作量 1 天 |
+| 等功率 pan law 混音 | 工具骨架改动 | **W3C Web Audio API §6.3.1「PannerNode 'equalpower' Panning」**：`x = (azimuth + 90) / 180`（单声道输入），`gainL = cos(x·π/2)`，`gainR = sin(x·π/2)`；`StereoPannerNode` 同算法见 §6.3.3 | 无 pan law → 声像定位 | 指标可比性：中（需立体声指标）；实现成本：低；生态位独特性：中 | 需要改主循环（双声道输出），估工作量 2–3 天 |
+| 等增益 crossfade | 工具骨架改动 | 无算法级出处（`y = (1−t)·a + t·b` 是线性插值本身，没有可引的算法内容） | 无 crossfade → 两路素材平滑切换 | 指标可比性：高；实现成本：低；生态位独特性：低 | 需要改主循环，估工作量 1 天 |
 
-**轴 E 结论**：**侧链 ducking 压缩器**有明确一手出处（Giannoulis et al. 2012 §3.1），指标可比性高，实现成本低，生态位独特性高，**收进长表主体**。pan law / crossfade 无「条款/公式号」级出处，且 pan law 需立体声指标，**不进长表主体**，写入 §3。
+**轴 E 结论**：**侧链 ducking 压缩器**有明确一手出处（Giannoulis et al. 2012 §3.1；另有实现级佐证 ffmpeg `libavfilter/af_sidechaincompress.c`），指标可比性高，实现成本低，生态位独特性高，**收进长表主体**。**pan law 出处已由票 #40 补齐**（Web Audio 规范 §6.3.1 给出完整公式），但仍需立体声指标 + 改主循环，**不进长表主体**。crossfade 维持「无算法级出处」——它是线性插值，不构成候选。
 
 ### 轴 F：抗混叠（ADAA / 过采样）
 
@@ -179,9 +179,9 @@
 | 名称 | 类型 | 一手出处 | 生态位一句话 | 三轴初评 | 改造代价 |
 |---|---|---|---|---|---|
 | Upward 压缩器 | 动态链路 | Giannoulis et al. 2012 §2.2 Eq(4) 变体（增益计算机反向：低于阈值提升） | 只衰减 → 提升低电平 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测）；实现成本：低；生态位独特性：高 | 无需改函数签名（改增益计算机），估工作量 1–2 天 |
-| Parallel 压缩器（干/湿并联） | 动态链路 | 无单一公式（工业惯例：y = x·10^(dry_db/20) + comp(x)·10^(wet_db/20)） | 只衰减 → 干/湿并联（低电平细节增强，峰值不降低） | 指标可比性：高；实现成本：低；生态位独特性：高 | 无需改函数签名（改主循环干湿分离求和），估工作量 1–2 天 |
+| Parallel 压缩器（干/湿并联） | 参数档（非独立链路） | **JUCE** `modules/juce_dsp/processors/juce_DryWetMixer.h`，`template <typename SampleType> class DryWetMixer`，类注释「A processor to handle dry/wet mixing of two audio signals, where the wet signal may have additional latency」（干路带延迟补偿，正是并行压缩要的） | 只衰减 → 干/湿并联（低电平细节增强，峰值不降低） | 指标可比性：高；实现成本：低；生态位独特性：**中**（= 已有 [8] + 干湿并联，不是新算法） | 无需改函数签名（改主循环干湿分离求和），估工作量 1–2 天 |
 
-**轴 G 结论**：**Upward 压缩器**有明确一手出处（Giannoulis et al. 2012 §2.2 Eq(4) 变体），指标可比性高，实现成本低，生态位独特性高，**收进长表主体**。Parallel 压缩器无「条款/公式号」级出处（工业惯例），按硬约束标「仅生态位存在证明」单列，**不进长表主体**，写入 §3。
+**轴 G 结论**：**Upward 压缩器**有明确一手出处（Giannoulis et al. 2012 §2.2 Eq(4) 变体），指标可比性高，实现成本低，生态位独特性高，**收进长表主体**。**Parallel 压缩的机制出处已由票 #40 补齐**（JUCE `DryWetMixer`），但补证过程同时暴露了它的真面目：**它不是一条新链路，而是 [8] softknee 的一个干/湿参数档**。按地图「重合度由生态位独特性降级」的规矩，独特性从「高」下调为「中」，**不进长表主体**，改为在登记表里作为 [8] 的可调档位记录。这也正面回应了首批调研 §4.4 留的问题：变体应当作参数档，避免 `algos[]` 膨胀。
 
 ### 轴 H：量化（dither / noise shaping）
 
@@ -198,7 +198,7 @@
 |---|---|---|---|---|---|
 | 二阶增益平滑压缩器 | 动态链路 | 二阶 IIR 平滑：标准双二阶滤波器（无单一公式，但 Giannoulis et al. 2012 §2.3 的一阶平滑可推广） | 一阶平滑 → 二阶平滑（更平滑的增益轨迹） | 指标可比性：高；实现成本：低；生态位独特性：中（与 [8][13][14][15] 重合，仅平滑阶数不同） | 无需改函数签名（改平滑滤波器），估工作量 1 天 |
 
-**轴 I 结论**：二阶平滑无「条款/公式号」级出处（标准双二阶滤波器为通用技术），且生态位独特性中（与现有一阶平滑链路重合）。**本轴候选不进长表主体**，写入 §3。
+**轴 I 结论**：**查证有果，但结论是否定的**——票 #40 检索了 JUCE `modules/juce_audio_basics/utilities/juce_SmoothedValue.h`，它只提供两种平滑：`ValueSmoothingTypes::Linear`（`currentValue += step`，等步长）与 `ValueSmoothingTypes::Multiplicative`（`step = exp((log|target| − log|current|) / countdown)`），**没有任何二阶或高阶平滑类**。也就是说主流实现本来就只有一阶，「二阶平滑」不是一个有实践共识的候选。叠加生态位独特性「中」（与现有 [8][13][14][15] 的一阶平滑重合），**本轴候选不进长表主体**，且建议**整条轴关闭**。
 
 ---
 
@@ -206,12 +206,14 @@
 
 仅收**有明确一手出处（条款/公式号或仓库+文件+函数名）、指标可比性高（无需新增指标列）、生态位独特性高**的候选。
 
+> **票 #40 补证后的结论**：出处已不再是瓶颈。轴 B/C/E 三条候选补上实现级出处后，主体仍是 2 条——卡住它们的是「需新增指标列」与「需改工具骨架」两道闸，不是「查不到出处」。
+
 | 名称 | 类型 | 一手出处 | 生态位一句话 | 三轴初评 | 改造代价 |
 |---|---|---|---|---|---|
 | **侧链 ducking 压缩器** | 动态链路 | Giannoulis et al. 2012 §3.1（侧链输入：「we could instead feed in an arbitrary signal」） | 无 ducking → 音乐在人声出现时自动衰减 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测 ducking 效果）；实现成本：低；生态位独特性：高 | 无需改函数签名（一路作侧链），估工作量 1–2 天 |
 | **Upward 压缩器** | 动态链路 | Giannoulis et al. 2012 §2.2 Eq(4) 变体（增益计算机反向：低于阈值提升） | 只衰减 → 提升低电平 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测）；实现成本：低；生态位独特性：高 | 无需改函数签名（改增益计算机），估工作量 1–2 天 |
 
-**长表候选数**：2 条。
+**长表候选数**：2 条。补证（票 #40）未改变此数：轴 B/C/E 有出处但需改骨架 + 扩指标，轴 G 的 parallel 降为 [8] 的参数档，轴 I 整条关闭。
 
 ---
 
@@ -227,15 +229,22 @@
 
 **待裁定**：是否允许为上述候选新增指标列？若允许，指标列定义与验证方法需先定稿。
 
-### 问题 2：无「条款/公式号」级出处的候选（标「仅生态位存在证明」单列）
+### 问题 2：无「条款/公式号」级出处的候选（票 #40 已补证）
 
-1. **M-S 矩阵 + 分别处理 + 反矩阵**（轴 B）：M-S 矩阵公式为标准恒等式，无单一出处。
-2. **Parallel 压缩器**（轴 G）：干/湿并联为工业惯例，无单一公式出处。
-3. **多频带 Linkwitz-Riley 分频**（轴 C）：Linkwitz 1976 JAES 论文无公式编号。
-4. **等功率 pan law / 等增益 crossfade**（轴 E）：标准恒等式/线性插值，无单一出处。
-5. **二阶增益平滑**（轴 I）：标准双二阶滤波器为通用技术，无单一出处。
+票 #40 按地图 Q5「证据边界含工业开源实现」重查，结论：
 
-**待裁定**：上述候选是否允许以「仅生态位存在证明」身份进长表？若允许，需明确标注格式。
+| 候选 | 结果 | 出处 |
+|---|---|---|
+| M-S 矩阵 + 分别处理（轴 B） | **救回** | ffmpeg `libavfilter/af_stereotools.c`（`filter_frame()` 的 `m = (L+R)*0.5; S = (L-R)*0.5;`，选项 `mlev`/`slev`/`mpan`/`sbal`） |
+| 多频带 Linkwitz-Riley 分频（轴 C） | **救回** | JUCE `juce_dsp/processors/juce_LinkwitzRileyFilter.h`；Faust `filters.lib` 的 `lowpassLR4`/`highpassLR4` |
+| 等功率 pan law（轴 E） | **救回** | W3C Web Audio API §6.3.1「PannerNode 'equalpower' Panning」 |
+| Parallel 压缩（轴 G） | **救回但降级** | JUCE `juce_dsp/processors/juce_DryWetMixer.h`；补证同时确认它是 [8] 的干/湿参数档，不是独立链路 |
+| 二阶增益平滑（轴 I） | **查证有果，结论否定** | JUCE `juce_SmoothedValue.h` 只有一阶 `Linear`/`Multiplicative`，无二阶；建议整条轴关闭 |
+| 等增益 crossfade（轴 E） | **维持无出处** | 线性插值本身不构成算法候选 |
+
+**由此得到的结构性结论（比补证本身更重要）**：出处从来不是真正的瓶颈。四条候选补上出处之后，长表主体**仍然只有 2 条**——因为卡住它们的是另外两道闸：「需新增指标列」和「需改工具骨架」。补证只是把「查不到」这个可疑理由换成了可信的理由。
+
+**待裁定**：票 #38 是否为轴 D/F/H 破一次「不新增指标列」，以及是否把轴 B/C/E 的骨架改动纳入下一张图。
 
 ### 问题 3：工具骨架改动需求（N 路 / 立体声 / 多频带）
 
@@ -261,10 +270,17 @@
 3. J. Parker, V. Zavalishin, E. Le Bivic (2016). "Reducing the Aliasing of Nonlinear Waveshaping Using Continuous-Time Convolution". *Proc. DAFx-16*, Brno, Czech Republic.（ADAA1/ADAA2 公式；本票未收进长表主体，仅作轴 F 参考）. <https://www.dafx.de/paper-archive/2016/dafxpapers/20-DAFx-16_paper_41-PN.pdf>
 4. S. Linkwitz (1976). "Active Crossover Networks for Noncoincident Drivers". *J. Audio Eng. Soc.* 24(1), pp. 2–8.（Linkwitz-Riley 分频器；无公式编号，本票未收进长表主体，仅作轴 C 参考）.
 
+5. FFmpeg. `libavfilter/af_stereotools.c`（M/S 矩阵与 `mlev`/`slev`/`mpan`/`sbal`）. <https://github.com/FFmpeg/FFmpeg/blob/master/libavfilter/af_stereotools.c>
+6. FFmpeg. `libavfilter/af_sidechaincompress.c`（侧链压缩的实现级佐证）. <https://github.com/FFmpeg/FFmpeg/blob/master/libavfilter/af_sidechaincompress.c>
+7. JUCE. `modules/juce_dsp/processors/juce_LinkwitzRileyFilter.h`、`modules/juce_dsp/processors/juce_DryWetMixer.h`、`modules/juce_audio_basics/utilities/juce_SmoothedValue.h`. <https://github.com/juce-framework/JUCE>
+8. Faust. `faustlibraries/filters.lib`（`lowpassLR4` / `highpassLR4`）. <https://github.com/grame-cncm/faustlibraries>
+9. W3C. *Web Audio API*, §6.3.1「PannerNode 'equalpower' Panning」. <https://www.w3.org/TR/webaudio/#panning-algorithm>
+
 ---
 
 **调研执行说明**：
 - 本票沿首批调研（`research/mix-algo-survey`）的 §0「现有生态位盘点 → 未覆盖的轴」推导方式与 §3 排序表列结构，但**只出到长表与三轴初评，不出排名**。
-- 出处精度：学术 → 条款/公式号；开源 → 仓库 + 文件 + 函数名。本票未收开源实现候选（因 15 条链路均为自研 C99，无外部依赖），全部学术出处均精确到条款/公式号。
-- 硬约束执行：需新增指标列的候选（轴 D/F/H）全部写入 §3，未进长表主体；无「条款/公式号」级出处的候选（M-S/parallel/pan law/crossfade/多频带/二阶平滑）标「仅生态位存在证明」单列，未进长表主体。
-- 长表主体仅 2 条候选（侧链 ducking 压缩器、Upward 压缩器），均为 Giannoulis et al. 2012 的明确条款/公式号出处，指标可比性高，实现成本低，生态位独特性高。
+- 出处精度：学术 → 条款/公式号；开源 → 仓库 + 文件 + 函数名。
+- **票 #40 补正**：本报告初版（#37）未检索任何工业开源实现，理由是「15 条链路均为自研 C99，无外部依赖」——把「证据来源」误当成了「运行依赖」。该理由错误，已由 #40 重查并补齐 4 条候选的实现级出处。
+- 硬约束执行：需新增指标列的候选（轴 D/F/H）全部写入 §3，未进长表主体；轴 B/C/E 的骨架类候选有出处但需改骨架与扩指标，同样未进主体。
+- 长表主体仍为 2 条（侧链 ducking 压缩器、Upward 压缩器）。补证没有改变这个数字——真正的闸是「指标」与「骨架」，不是「出处」。
