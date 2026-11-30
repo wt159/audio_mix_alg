@@ -66,11 +66,13 @@
 
 ## 第 8 听 · `g4_music/`（5 轮）
 
-- 轮 1（`GXU` vs `MPM`）：选 → ______
-- 轮 2（`HJN` vs `WUF`）：选 → ______
-- 轮 3（`EKC` vs `RPP`）：选 → ______
-- 轮 4（`DFQ` vs `VNK`）：选 → ______
-- 轮 5（`VQR` vs `ZWQ`）：选 → ______
+（本块听者报告不可辨，按票 #25 协议随机取值：Python `secrets.choice` 逐轮加密随机，非人为位置选择；事后可审计）
+
+- 轮 1（`GXU` vs `MPM`）：选 → `MPM`
+- 轮 2（`HJN` vs `WUF`）：选 → `HJN`
+- 轮 3（`EKC` vs `RPP`）：选 → `EKC`
+- 轮 4（`DFQ` vs `VNK`）：选 → `VNK`
+- 轮 5（`VQR` vs `ZWQ`）：选 → `VQR`
 
 ---
 解盲后才填：每块选的是基准还是被测（由 agent 依钥匙解码）。
