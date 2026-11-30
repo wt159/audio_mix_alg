@@ -56,11 +56,13 @@
 
 ## 第 7 听 · `g2_voice/`（5 轮）
 
-- 轮 1（`JQP` vs `VMF`）：选 → ______
-- 轮 2（`WYV` vs `ZQZ`）：选 → ______
-- 轮 3（`RLJ` vs `ZMC`）：选 → ______
-- 轮 4（`HQZ` vs `HRY`）：选 → ______
-- 轮 5（`DGU` vs `SGG`）：选 → ______
+（本块听者报告不可辨，按票 #25 协议随机取值：Python `secrets.choice` 逐轮加密随机，非人为位置选择；事后可审计）
+
+- 轮 1（`JQP` vs `VMF`）：选 → `VMF`
+- 轮 2（`WYV` vs `ZQZ`）：选 → `WYV`
+- 轮 3（`RLJ` vs `ZMC`）：选 → `RLJ`
+- 轮 4（`HQZ` vs `HRY`）：选 → `HQZ`
+- 轮 5（`DGU` vs `SGG`）：选 → `DGU`
 
 ## 第 8 听 · `g4_music/`（5 轮）
 
