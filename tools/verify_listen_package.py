@@ -9,15 +9,19 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import listen_level as level  # noqa: E402  （与生成器共用同一拉平实现）
+import make_fixed_duck  # noqa: E402  （第四批探索组：固定系数闪避，票 #45）
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKG = os.path.join(REPO, "listen_package")
+# [16] 统计行（与生成器同一正则）："侧链 ducking 压缩器: 平均增益 -5.1 dB, ..."
+RE_DUCK_AVG = re.compile(r"侧链 ducking 压缩器:\s*平均增益\s*(-?\d+\.\d+)\s*dB")
 
 
 def sha256(path):
@@ -52,19 +56,29 @@ def main():
     # 按钥匙的分对增益重算期望字节（票 #35：包内是拉平后的音频，不是工具原输出）
     chain_files = key["chain_files"]
     gains = key.get("pair_gain_db", {})
+    fixed_gain = key.get("fixed_duck_gain_db", {})
     paths = {}          # (material, chain) -> 工具输出路径
     expected = {}       # (material, chain, gain_db) -> sha256（拉平后字节）
     for m in key["materials"]:
         src = os.path.join(REPO, key["materials"][m])
         try:
             outdir = tempfile.mkdtemp(prefix=f"pkg_verify_{m}_")
-            subprocess.run([os.path.join(REPO, "build", "audio_mix"), src, src,
-                            "--match", "-18", "--outdir", outdir],
-                           cwd=REPO, check=True)
+            proc = subprocess.run([os.path.join(REPO, "build", "audio_mix"), src, src,
+                                   "--match", "-18", "--outdir", outdir],
+                                  cwd=REPO, check=True, capture_output=True, text=True)
         except (OSError, subprocess.CalledProcessError) as e:
             sys.exit(f"error: audio_mix rebuild failed for {m}: {e}")
         for c, f in chain_files.items():
-            paths[(m, c)] = os.path.join(outdir, f)
+            if f:                                   # None = 不由工具产出（fixed_duck）
+                paths[(m, c)] = os.path.join(outdir, f)
+        if "fixed_duck" in chain_files:
+            # 固定系数闪避：由 ḡ 与两路源重算（与生成器同一实现），并核对 ḡ 未漂
+            got = RE_DUCK_AVG.search(proc.stdout)
+            if not got or abs(float(got.group(1)) - fixed_gain.get(m, 0.0)) > 0.05:
+                fails.append(f"fixed-duck-gain {m}")
+            fd = os.path.join(outdir, "fixed_duck.wav")
+            make_fixed_duck.build(src, src, fixed_gain[m], fd)
+            paths[(m, "fixed_duck")] = fd
 
     def want(m, chain, db):
         """预期字节：零增益就是工具原输出（含原始头）；非零增益按拉平后重打包。"""
