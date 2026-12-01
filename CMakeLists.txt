@@ -9,13 +9,17 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)   # -std=c99，不是 gnu99
 
 # 源清单显式登记，不用 file(GLOB)：沿用 ADR-0001「新文件漏编在链接期报错」。
-set(SRCS
-    src/main.c
+# ALGO_SRCS = 不含 main() 的算法模块（两个可执行文件与不变量测试共用）。
+set(ALGO_SRCS
     src/mix_algos.c
     src/limiter.c
     src/comp_soft.c
     src/truepeak.c
     src/comp_variants.c
+)
+set(SRCS
+    src/main.c
+    ${ALGO_SRCS}
 )
 
 # release：-O2，与 Makefile 时代的产物逐字节一致。
@@ -52,3 +56,11 @@ add_test(NAME wav-debug
                  ${SMOKE_DIR}-debug/00_src_b.wav
                  --outdir ${CMAKE_BINARY_DIR}/smoke-wav-debug)
 set_tests_properties(wav-debug PROPERTIES FIXTURES_REQUIRED smoke-debug)
+
+# 不变量：第四批两链的 §2.8 样本级判据与 ADR-0008 镜像形式（票 #44/#47）。
+# 只走公开 API + 直流输入取解析解，不依赖内部静态函数。
+add_executable(audio_mix_invariants tests/invariants.c ${ALGO_SRCS})
+target_compile_options(audio_mix_invariants PRIVATE -O2 -Wall -Wextra -pedantic)
+target_link_libraries(audio_mix_invariants PRIVATE m)
+
+add_test(NAME invariants COMMAND audio_mix_invariants)
