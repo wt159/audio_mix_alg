@@ -616,8 +616,10 @@ int main(int argc, char **argv)
     double comp_fb_avg_gain = 1.0, comp_fb_min_gain = 1.0;
     double comp_sc_avg_gain = 1.0, comp_sc_min_gain = 1.0;
     double comp_up_avg_gain = 1.0, comp_up_min_gain = 1.0, comp_up_max_gain = 1.0;
+    double duck_path_resid = -999.0;   /* [16] 单路径残差（票 #47） */
     int16_t *src_a = NULL, *src_b = NULL;
     float *ref = NULL, *mixbuf = NULL;
+    float *tapbuf = NULL, *aref = NULL;   /* [16] 单路径残差（票 #47） */
     int16_t *pcm = NULL;
     char path[512];
     limiter_cfg_t lim;
@@ -717,7 +719,9 @@ int main(int argc, char **argv)
     ref    = (float *)malloc((size_t)n * sizeof(float));
     mixbuf = (float *)malloc((size_t)n * sizeof(float));
     pcm    = (int16_t *)malloc((size_t)n * sizeof(int16_t));
-    if (!ref || !mixbuf || !pcm) { fprintf(stderr, "内存不足\n"); return 1; }
+    tapbuf = (float *)malloc((size_t)n * sizeof(float));   /* [16] 闪避路径 a·g */
+    aref   = (float *)malloc((size_t)n * sizeof(float));   /* 单路径残差的参照 a */
+    if (!ref || !mixbuf || !pcm || !tapbuf || !aref) { fprintf(stderr, "内存不足\n"); return 1; }
 
     for (i = 0; i < n; i++)
         ref[i] = (float)((int32_t)src_a[i] + (int32_t)src_b[i]) / 32768.0f;
@@ -777,6 +781,10 @@ int main(int argc, char **argv)
     comp_sc.rel_ms       = 100.0f;
     comp_sc.pregain      = 1.0f;
     comp_sc.fs           = fs;
+    /* §2.8 的 [16] 判据用单路径残差（票 #47）：只量被闪避的 a 路径。
+     * 现行 out vs a+b 口径的读数由「b 相对 a 的电平」决定而不由算法决定，
+     * 四类输入跨度 35.9 dB 且会因 [16] 几乎不动作而退化通过。 */
+    comp_sc.tap          = tapbuf;
 
     memset(&comp_up, 0, sizeof(comp_up));
     comp_up.threshold_db = -18.0f;
@@ -882,6 +890,13 @@ int main(int argc, char **argv)
     comp_up_min_gain  = comp_up.gain_min;
     comp_up_max_gain  = comp_up.gain_max;   /* 最大提升量（§2.8 必报项） */
 
+    /* §2.8 的 [16] 单路径残差（票 #47）：闪避路径 a·g 对参照 a 的残差。
+     * 必须在节目素材上算（tap 里是上面逐条链路的最后一次写入），且要在
+     * 双音测试前把 tap 关掉——双音的 tn 可以大于 n，会越界写 tapbuf。 */
+    for (i = 0; i < n; i++) aref[i] = (float)src_a[i] / 32768.0f * comp_sc.pregain;
+    duck_path_resid = resid_shape(tapbuf, aref, n, fs / 100);
+    comp_sc.tap = NULL;
+
     /* ---- 过载双音测试：单音 0 dBFS，合成峰值 +6 dBFS ---- */
     {
         int tn = fs;                 /* 1 秒足够 */
@@ -960,6 +975,11 @@ int main(int argc, char **argv)
            to_db(comp_up_avg_gain), to_db(comp_up_max_gain), to_db(comp_up_min_gain),
            comp_up_hard_prog, comp_up.threshold_db, comp_up.ratio, comp_up.knee_db,
            comp_up.atk_ms, comp_up.rel_ms);
+    {
+        char s[32];
+        fmt_db(s, sizeof(s), duck_path_resid);
+        printf("侧链 ducking 单路径残差: %s dB（闪避路径 a·g 对参照 a；§2.8 的 [16] 判据口径，票 #47）\n", s);
+    }
     printf("真峰值限幅器: 平均增益 %.1f dB, 最小增益 %.1f dB, 安全钳位 %ld, 前瞻 %.1f ms, 起控 %.1f ms, 释放 %.0f ms, ceiling %.4f (%.1f dBTP)\n",
            to_db(tp_avg_gain), to_db(tp_min_gain), tp_hard_prog,
            tplim.look_ms, tplim.atk_ms, tplim.rel_ms, tplim.ceiling,
@@ -984,5 +1004,6 @@ int main(int argc, char **argv)
 
     free(src_a); free(src_b);
     free(ref); free(mixbuf); free(pcm);
+    free(tapbuf); free(aref);
     return 0;
 }

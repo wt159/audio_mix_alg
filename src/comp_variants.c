@@ -390,6 +390,7 @@ long mix_comp_sidechain_duck(const int16_t *a, const int16_t *b,
         g = powf(10.0f, g_db * 0.05f);
 
         y = xa * g + xb;                      /* 只压音乐，人声原样混入 */
+        if (cfg->tap) cfg->tap[i] = xa * g;   /* §2.8 单路径口径（票 #47） */
         if (y > 1.0f)  { y = 1.0f;  C.hard_clip++; }
         if (y < -1.0f) { y = -1.0f; C.hard_clip++; }
         out[i] = y;

@@ -17,6 +17,8 @@ typedef struct {
     float rel_ms;         /* 释放时间 */
     float pregain;        /* 累加后、压缩前的线性增益 */
     int   fs;             /* 采样率，决定 atk/rel 对应的系数 */
+    float *tap;           /* 可选：非 NULL 时由 [16] 写入被闪避路径 a·g（单路径残差用，
+                             票 #47；其余链路忽略此字段） */
     long  active_samples; /* 输出：增益偏离单位的样本数（downward：g<1；upward：g>1） */
     long  hard_clips;     /* 输出：安全钳位次数 */
     double gain_sum;      /* 输出：线性增益累加（已除以样本数），即平均增益 */
