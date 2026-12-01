@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # 盲听前客观初筛（票 #27；盲态安全：输出不含任何链路身份）。
-# 对每块 .content/{block}_p/_q.wav（两被选）与 {block}_orig.wav（素材）做四类客观对比：
+# 对每块 .content/{block}_p/_q.wav（两被选）做四类客观对比（块名不限前缀，
+# 第四批的 explore4_* 也一并扫；--batch4 包需先不带 --no-content 生成一次）：
 #   1) diff_db：两被选对齐后逐样本残差能量比（dB）——两选项整体差多远；
 #   2) hf_share_db：残差中高频带(10–16.5k)能量占比——残差是毛刺型还是平滑增益型；
 #   3) env_max_db：20 ms 均方根包络去全局偏移后的最大瞬时差——慢变增益轨迹差（压缩器维度）；
@@ -157,14 +158,13 @@ def main():
         names = os.listdir(content)
     except OSError as e:
         sys.exit(f"error: cannot list {content}: {e}")
-    blocks = sorted(f[:-6] for f in names
-                    if f.endswith("_p.wav") and f.startswith("g"))
+    blocks = sorted(f[:-6] for f in names if f.endswith("_p.wav"))
     if not blocks:
         sys.exit(f"error: no blocks found in {content}")
     if args.blocks != "all":
         want = [b.strip() for b in args.blocks.split(",")]
         blocks = [b for b in blocks if b in want]
-    print("\n== 第三批包初筛（8 块，身份无关）==")
+    print(f"\n== 包初筛（{len(blocks)} 块，身份无关）==")
     for b in blocks:
         p = os.path.join(content, f"{b}_p.wav")
         q = os.path.join(content, f"{b}_q.wav")
