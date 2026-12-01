@@ -123,7 +123,7 @@ cdB_up(xG) = (1 − 1/R)(T − xG)                2(xG − T) < −W     （阈�
 ## 6. 取材方法（供复现）
 
 - **PDF 来源**：`https://joshreiss.github.io/documents/2012/GiannoulisMassbergReiss-dynamicrangecompression-JAES2012.pdf`（646 KB，10 页）。
-  **注意**：调研报告与该 URL 的旧地址 `www.eecs.qmul.ac.uk/~josh/documents/...` 现已失效（`ERR_SSL_PROTOCOL_ERROR`，Jina 侧同样报错，非本机网络问题）。作者已迁至 GitHub Pages。
+  **注意**：作者旧托管地址 `www.eecs.qmul.ac.uk/~josh/documents/...` 已失效（`ERR_SSL_PROTOCOL_ERROR`，Jina 侧同样报错，非本机网络问题），作者已迁至 GitHub Pages。调研报告 §5 的参考文献本来就记的是 GitHub Pages 地址，本票最初误用了旧地址——**查文献先读仓库已有的参考文献表，不要凭印象拼 URL**。
 - **提取**：`pdfminer.high_level.extract_text`（`pdftotext` 未安装）。
 - **检索**：`r.jina.ai` 代理 DuckDuckGo HTML 端点（本机 Exa 免费额度 429，Semantic Scholar 亦 429；`fetch_content` 无 provider 配置）。
 

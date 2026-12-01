@@ -160,11 +160,11 @@
 
 | 名称 | 类型 | 一手出处 | 生态位一句话 | 三轴初评 | 改造代价 |
 |---|---|---|---|---|---|
-| 侧链 ducking 压缩器 | 动态链路 | Giannoulis et al. 2012 §3.1（侧链输入：「we could instead feed in an arbitrary signal」） | 无 ducking → 音乐在人声出现时自动衰减 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测 ducking 效果）；实现成本：低；生态位独特性：高 | 无需改函数签名（一路作侧链），估工作量 1–2 天 |
+| 侧链 ducking 压缩器 | 动态链路 | Giannoulis et al. 2012 **§3.1.1**（p. 403）：「…feed in an arbitrary signal in the side-chain, in order to achieve side-chaining operation (e.g., to implement a ducker or a de-esser)」 | 无 ducking → 音乐在人声出现时自动衰减 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测 ducking 效果）；实现成本：低；生态位独特性：高 | 无需改函数签名（一路作侧链），估工作量 1–2 天 |
 | 等功率 pan law 混音 | 工具骨架改动 | **W3C Web Audio API §6.3.1「PannerNode 'equalpower' Panning」**：`x = (azimuth + 90) / 180`（单声道输入），`gainL = cos(x·π/2)`，`gainR = sin(x·π/2)`；`StereoPannerNode` 同算法见 §6.3.3 | 无 pan law → 声像定位 | 指标可比性：中（需立体声指标）；实现成本：低；生态位独特性：中 | 需要改主循环（双声道输出），估工作量 2–3 天 |
 | 等增益 crossfade | 工具骨架改动 | 无算法级出处（`y = (1−t)·a + t·b` 是线性插值本身，没有可引的算法内容） | 无 crossfade → 两路素材平滑切换 | 指标可比性：高；实现成本：低；生态位独特性：低 | 需要改主循环，估工作量 1 天 |
 
-**轴 E 结论**：**侧链 ducking 压缩器**有明确一手出处（Giannoulis et al. 2012 §3.1；另有实现级佐证 ffmpeg `libavfilter/af_sidechaincompress.c`），指标可比性高，实现成本低，生态位独特性高，**收进长表主体**。**pan law 出处已由票 #40 补齐**（Web Audio 规范 §6.3.1 给出完整公式），但仍需立体声指标 + 改主循环，**不进长表主体**。crossfade 维持「无算法级出处」——它是线性插值，不构成候选。
+**轴 E 结论**：**侧链 ducking 压缩器**有一手出处（Giannoulis et al. 2012 **§3.1.1** p. 403；另有实现级佐证 ffmpeg `libavfilter/af_sidechaincompress.c`），指标可比性高，实现成本低，生态位独特性高，**收进长表主体**。**pan law 出处已由票 #40 补齐**（Web Audio 规范 §6.3.1 给出完整公式），但仍需立体声指标 + 改主循环，**不进长表主体**。crossfade 维持「无算法级出处」——它是线性插值，不构成候选。
 
 ### 轴 F：抗混叠（ADAA / 过采样）
 
@@ -179,10 +179,10 @@
 
 | 名称 | 类型 | 一手出处 | 生态位一句话 | 三轴初评 | 改造代价 |
 |---|---|---|---|---|---|
-| Upward 压缩器 | 动态链路 | Giannoulis et al. 2012 §2.2 Eq(4) 变体（增益计算机反向：低于阈值提升） | 只衰减 → 提升低电平 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测）；实现成本：低；生态位独特性：高 | 无需改函数签名（改增益计算机），估工作量 1–2 天 |
+| Upward 压缩器 | 动态链路 | **本仓库构造**：Eq(4) 的镜像形式（论文全文 `upward` 0 次；推导见 [出处核对](./ducking-upward-sources.md) §3） | 只衰减 → 提升低电平 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测）；实现成本：低；生态位独特性：高 | 无需改函数签名（改增益计算机），估工作量 1–2 天 |
 | Parallel 压缩器（干/湿并联） | 参数档（非独立链路） | **JUCE** `modules/juce_dsp/processors/juce_DryWetMixer.h`，`template <typename SampleType> class DryWetMixer`，类注释「A processor to handle dry/wet mixing of two audio signals, where the wet signal may have additional latency」（干路带延迟补偿，正是并行压缩要的） | 只衰减 → 干/湿并联（低电平细节增强，峰值不降低） | 指标可比性：高；实现成本：低；生态位独特性：**中**（= 已有 [8] + 干湿并联，不是新算法） | 无需改函数签名（改主循环干湿分离求和），估工作量 1–2 天 |
 
-**轴 G 结论**：**Upward 压缩器**有明确一手出处（Giannoulis et al. 2012 §2.2 Eq(4) 变体），指标可比性高，实现成本低，生态位独特性高，**收进长表主体**。**Parallel 压缩的机制出处已由票 #40 补齐**（JUCE `DryWetMixer`），但补证过程同时暴露了它的真面目：**它不是一条新链路，而是 [8] softknee 的一个干/湿参数档**。按地图「重合度由生态位独特性降级」的规矩，独特性从「高」下调为「中」，**不进长表主体**，改为在登记表里作为 [8] 的可调档位记录。这也正面回应了首批调研 §4.4 留的问题：变体应当作参数档，避免 `algos[]` 膨胀。
+**轴 G 结论**：**Upward 压缩器**的「§2.2 Eq(4) 变体」出处已被票 #42 证伪（论文全文 `upward` 0 次），改按**本仓库构造**入册（推导见 `ducking-upward-sources.md` §3，ADR-0008），指标可比性高，实现成本低，生态位独特性高，**收进长表主体**。**Parallel 压缩的机制出处已由票 #40 补齐**（JUCE `DryWetMixer`），但补证过程同时暴露了它的真面目：**它不是一条新链路，而是 [8] softknee 的一个干/湿参数档**。按地图「重合度由生态位独特性降级」的规矩，独特性从「高」下调为「中」，**不进长表主体**，改为在登记表里作为 [8] 的可调档位记录。这也正面回应了首批调研 §4.4 留的问题：变体应当作参数档，避免 `algos[]` 膨胀。
 
 ### 轴 H：量化（dither / noise shaping）
 
@@ -211,8 +211,8 @@
 
 | 名称 | 类型 | 一手出处 | 生态位一句话 | 三轴初评 | 改造代价 |
 |---|---|---|---|---|---|
-| **侧链 ducking 压缩器** | 动态链路 | Giannoulis et al. 2012 §3.1（侧链输入：「we could instead feed in an arbitrary signal」） | 无 ducking → 音乐在人声出现时自动衰减 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测 ducking 效果）；实现成本：低；生态位独特性：高 | 无需改函数签名（一路作侧链），估工作量 1–2 天 |
-| **Upward 压缩器** | 动态链路 | Giannoulis et al. 2012 §2.2 Eq(4) 变体（增益计算机反向：低于阈值提升） | 只衰减 → 提升低电平 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测）；实现成本：低；生态位独特性：高 | 无需改函数签名（改增益计算机），估工作量 1–2 天 |
+| **侧链 ducking 压缩器** | 动态链路 | Giannoulis et al. 2012 **§3.1.1**（p. 403）：「…feed in an arbitrary signal in the side-chain, in order to achieve side-chaining operation (e.g., to implement a ducker or a de-esser)」 | 无 ducking → 音乐在人声出现时自动衰减 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测 ducking 效果）；实现成本：低；生态位独特性：高 | 无需改函数签名（一路作侧链），估工作量 1–2 天 |
+| **Upward 压缩器** | 动态链路 | **本仓库构造**：Eq(4) 的镜像形式（论文全文 `upward` 0 次；推导见 [出处核对](./ducking-upward-sources.md) §3） | 只衰减 → 提升低电平 | 指标可比性：高（现有残差/dBTP/钳位/波峰因数可测）；实现成本：低；生态位独特性：高 | 无需改函数签名（改增益计算机），估工作量 1–2 天 |
 
 **长表候选数**：2 条。补证（票 #40）未改变此数：轴 B/C/E 有出处但需改骨架 + 扩指标，轴 G 的 parallel 降为 [8] 的参数档，轴 I 整条关闭。
 
@@ -319,7 +319,7 @@
 
 ## §5 参考文献
 
-1. D. Giannoulis, M. Massberg, J. D. Reiss (2012). "Digital Dynamic Range Compressor Design—A Tutorial and Analysis". *J. Audio Eng. Soc.* 60(6), pp. 399–408. §2.2 Eq(4)（增益计算机）；§3.1（侧链输入：「we could instead feed in an arbitrary signal」）. <https://joshreiss.github.io/documents/2012/GiannoulisMassbergReiss-dynamicrangecompression-JAES2012.pdf>
+1. D. Giannoulis, M. Massberg, J. D. Reiss (2012). "Digital Dynamic Range Compressor Design—A Tutorial and Analysis". *J. Audio Eng. Soc.* 60(6), pp. 399–408. §2.2 Eq(4)（增益计算机，p. 400）；§3.1.1（侧链输入与 ducker，p. 403）. <https://joshreiss.github.io/documents/2012/GiannoulisMassbergReiss-dynamicrangecompression-JAES2012.pdf>
 2. ITU-R BS.1770-4 (10/2015). *Algorithms to measure audio programme loudness and true-peak audio level*. Annex 1（K 加权、400 ms 门控块、75% 重叠、绝对/相对门限）；Annex 2（4× 过采样、48 阶 4 相位 FIR）. <https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-4-201510-S!!PDF-E.pdf>
 3. J. Parker, V. Zavalishin, E. Le Bivic (2016). "Reducing the Aliasing of Nonlinear Waveshaping Using Continuous-Time Convolution". *Proc. DAFx-16*, Brno, Czech Republic.（ADAA1/ADAA2 公式；本票未收进长表主体，仅作轴 F 参考）. <https://www.dafx.de/paper-archive/2016/dafxpapers/20-DAFx-16_paper_41-PN.pdf>
 4. S. Linkwitz (1976). "Active Crossover Networks for Noncoincident Drivers". *J. Audio Eng. Soc.* 24(1), pp. 2–8.（Linkwitz-Riley 分频器；无公式编号，本票未收进长表主体，仅作轴 C 参考）.
