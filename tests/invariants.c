@@ -38,6 +38,21 @@ static void report(const char *what, double got, double want, double tol, const 
            ok ? "ok" : "FAIL", what, got, unit, want, d, tol);
 }
 
+/* 输出必须有限且 |out| ≤ 1（§2.1 通用门槛） */
+static void check_bounded(const char *what, const float *out, int n)
+{
+    int i;
+
+    for (i = 0; i < n; i++) {
+        if (!isfinite(out[i]) || fabsf(out[i]) > 1.0f) {
+            failures++;
+            printf("  FAIL %-46s 非有限或 |out|>1 @%d（%g）\n", what, i, (double)out[i]);
+            return;
+        }
+    }
+    printf("  ok   %-46s n=%d\n", what, n);
+}
+
 /* 直流输入下跑一条链路，返回末样本的输出与输入电平 */
 static void run_dc(long (*fn)(const int16_t *, const int16_t *, float *, int, void *),
                    comp_soft_cfg_t *cfg, int16_t va, int16_t vb,
@@ -156,6 +171,60 @@ int main(void)
             }
         }
         report("[17] 最小增益（不衰减）", worst, 0.0, 1e-4, "dB");
+    }
+
+    /* F. 鲁棒性（§2.1 通用门槛）：极端输入下输出必须有限且 |out| ≤ 1 */
+    {
+        static int16_t ea[N], eb[N];
+        int i;
+
+        /* n=1 */
+        cfg_init(&cfg);
+        ea[0] = 1000; eb[0] = -2000;
+        mix_comp_sidechain_duck(ea, eb, out, 1, &cfg);
+        check_bounded("[16] n=1", out, 1);
+        cfg_init(&cfg);
+        mix_comp_upward(ea, eb, out, 1, &cfg);
+        check_bounded("[17] n=1", out, 1);
+
+        /* 全零：静音下 log10 保护不得产生 NaN/inf */
+        for (i = 0; i < N; i++) { ea[i] = 0; eb[i] = 0; }
+        cfg_init(&cfg);
+        mix_comp_sidechain_duck(ea, eb, out, N, &cfg);
+        check_bounded("[16] 全零输入", out, N);
+        cfg_init(&cfg);
+        mix_comp_upward(ea, eb, out, N, &cfg);
+        check_bounded("[17] 全零输入", out, N);
+
+        /* 满幅交替 + pregain 4（过驱）：安全钳位必须兜住 */
+        for (i = 0; i < N; i++) {
+            ea[i] = (i & 1) ? -32768 : 32767;
+            eb[i] = (i & 1) ? 32767 : -32768;
+        }
+        cfg_init(&cfg);
+        cfg.pregain = 4.0f;
+        mix_comp_sidechain_duck(ea, eb, out, N, &cfg);
+        check_bounded("[16] 满幅交替 pregain=4", out, N);
+        cfg_init(&cfg);
+        cfg.pregain = 4.0f;
+        mix_comp_upward(ea, eb, out, N, &cfg);
+        check_bounded("[17] 满幅交替 pregain=4", out, N);
+
+        /* 硬拐点 W=0（[17] 的 W=0 分支与软拐点不同一条路径） */
+        for (i = 0; i < N; i++) {
+            ea[i] = (int16_t)(8000.0 * sin((double)i * 0.01));
+            eb[i] = (int16_t)(6000.0 * sin((double)i * 0.013));
+        }
+        cfg_init(&cfg);
+        cfg.knee_db = 0.0f;
+        mix_comp_upward(ea, eb, out, N, &cfg);
+        check_bounded("[17] 硬拐点 W=0", out, N);
+
+        /* 最低采样率 8000：α 系数极端但不越界 */
+        cfg_init(&cfg);
+        cfg.fs = 8000;
+        mix_comp_sidechain_duck(ea, eb, out, N, &cfg);
+        check_bounded("[16] fs=8000", out, N);
     }
 
     printf("INVARIANTS: %s（%d 项失败）\n", failures ? "FAIL" : "PASS", failures);
