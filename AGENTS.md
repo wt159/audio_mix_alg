@@ -8,6 +8,7 @@ C99 离线音频混音算法对比/A-B 试听工具，仅依赖 libm，不是实
 - 同一条 `cmake --build build` 也构建 `build/audio_mix_debug`（`-O0 -g` + ASan/UBSan，独立 target，与 release 对象互不覆盖）；改算法、缓冲区或索引后运行 `build/audio_mix_debug --sec 1 --outdir /tmp/opencode/amix_check_dbg`。
 - 冒烟已进 ctest：`cmake --build build --target test` 一条命令跑完五条（合成素材 `--sec 1` 与 WAV 输入路径，release 与 debug 各两条；第五条 `invariants` 是 `tests/invariants.c` 的 §2.8 不变量回归），失败非零退出，产物落 `build/smoke*`。仓库仍无 CI。
 - 不变量测试（`tests/invariants.c`）只走公开 API + 直流输入取解析解，覆盖：`[17]` 阈值下提升量 = 解析式（−30 dBFS → +9.0 dB）、阈值上单位增益、镜像恒等式 `up(xG) = −down(2T−xG)`；`[16]` 逐样本 `g ≤ 1`、`[17]` 逐样本 `g ≥ 1`。改这两条链路后先跑它。
+- **变异验证的坑**：故意改坏源码验测试后，必须确认 `cmake --build build` 真的成功（不要用 `grep -E "error"` 静默掉失败），否则跑的是旧二进制，会得出「测试没抓住」或「数字对不上」的假结论。稳妥做法是改坏后 `rm -rf build` 重建、验完再完整重建一次。
 - 输出目录默认 `audio_mix_out/`（手动跑时），`build/` 与输出均被 gitignore。WAV 是生成物，可能残留旧命名文件；当前文件名以 `main()` 的 `algos[]` 为准。
 
 ## 代码地图
