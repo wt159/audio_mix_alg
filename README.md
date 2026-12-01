@@ -37,6 +37,8 @@
 
 每条链路输出一个 16-bit WAV（响度对齐**只衰减不提升**：高于目标的衰减到 −18 dBFS，两条链都低于目标时保留各自自然电平——需要严格等电平 A/B 时用 `tools/make_listen_package.py` 的 pair-min 拉平），并打印峰值/RMS/波峰因数、钳位样本数、dBTP、波形残差、互调残差等指标。
 
+**还没做的**：15 条链路之外的未覆盖生态位（立体声 / M-S、多频带、LUFS 门控、抗混叠、抖动）、九条轴的覆盖状态与下一批候选排序，见 [`docs/research/next-candidates-survey.md`](docs/research/next-candidates-survey.md)。
+
 ## 用法
 
 ```

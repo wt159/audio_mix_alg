@@ -2,6 +2,7 @@
 
 > 状态：随首批（E/D/A）实现推进填充。来源：[地图 #1](https://github.com/wt159/audio_mix_alg/issues/1) · [调研 #2](https://github.com/wt159/audio_mix_alg/issues/2) · [选票 #3](https://github.com/wt159/audio_mix_alg/issues/3) · [规范票 #4](https://github.com/wt159/audio_mix_alg/issues/4)（均已关闭）。
 > 调研全文：`research/mix-algo-survey` 分支 `docs/research/mix-algo-survey.md`（203 行，一手引用）。
+> 未覆盖生态位与下一批候选排序（**已进 main**）：`docs/research/next-candidates-survey.md`（地图 #36，9 条轴盘点 + 排序表 + 两张后续图的输入）。
 
 ## 1. 登记表结构
 
@@ -237,6 +238,7 @@
 - **指标实测**（48 kHz / `--sec 2 --no-match`）：峰值 −5.8 dBFS；RMS −17.3 dBFS；波峰因数 11.5；钳位 0；dBTP −5.8 dB；波形残差 −34.4 dB；互调残差 −13.7 dB；增益统计：平均 −7.2 dB / 最小 −12.0 dB（只衰减，无放大）
 - **听感条款**（票 #21，2026-11）：**不劣于**——音乐素材更优（0/5 选基准：抽吸/呼吸感顺耳优于硬削波毛刺），人声素材不劣于（2/5；位置噪声带，见 §3 执行记录）
 - **验收状态**：PASS
+- **未采纳的扩展**：干/湿并联（parallel compression）不单列链路，降级为本条的可调参数档——见 `docs/research/next-candidates-survey.md` §4.2。
 
 ### 6.10 μ 律对照（mulaw）
 
