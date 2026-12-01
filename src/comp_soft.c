@@ -107,6 +107,7 @@ long mix_soft_knee(const int16_t *a, const int16_t *b,
     cfg->hard_clips = 0;
     cfg->gain_sum = 0.0;
     cfg->gain_min = 1.0f;
+    cfg->gain_max = 1.0f;                     /* 本链路增益只衰减，不提升 */
 
     comp_soft_init(&C, cfg);
 

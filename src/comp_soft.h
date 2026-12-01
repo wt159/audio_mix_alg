@@ -17,10 +17,11 @@ typedef struct {
     float rel_ms;         /* 释放时间 */
     float pregain;        /* 累加后、压缩前的线性增益 */
     int   fs;             /* 采样率，决定 atk/rel 对应的系数 */
-    long  active_samples; /* 输出：增益 < 1 的样本数 */
+    long  active_samples; /* 输出：增益偏离单位的样本数（downward：g<1；upward：g>1） */
     long  hard_clips;     /* 输出：安全钳位次数 */
     double gain_sum;      /* 输出：线性增益累加（已除以样本数），即平均增益 */
     float  gain_min;      /* 输出：最小增益，用于求最大衰减 */
+    float  gain_max;      /* 输出：最大提升量（线性增益 >= 1；§2.8 必报项，ADR-0008） */
 } comp_soft_cfg_t;
 
 long mix_soft_knee(const int16_t *a, const int16_t *b,

@@ -607,21 +607,24 @@ int main(int argc, char **argv)
     int i, n, nalgo;
     long lim_hard_prog = 0, comp_hard_prog = 0, tp_hard_prog = 0;
     long comp_dr_hard_prog = 0, comp_rms_hard_prog = 0, comp_fb_hard_prog = 0;
+    long comp_sc_hard_prog = 0, comp_up_hard_prog = 0;
     double lim_avg_gain = 1.0, lim_min_gain = 1.0;
     double comp_avg_gain = 1.0, comp_min_gain = 1.0;
     double tp_avg_gain = 1.0, tp_min_gain = 1.0;
     double comp_dr_avg_gain = 1.0, comp_dr_min_gain = 1.0;
     double comp_rms_avg_gain = 1.0, comp_rms_min_gain = 1.0;
     double comp_fb_avg_gain = 1.0, comp_fb_min_gain = 1.0;
+    double comp_sc_avg_gain = 1.0, comp_sc_min_gain = 1.0;
+    double comp_up_avg_gain = 1.0, comp_up_min_gain = 1.0, comp_up_max_gain = 1.0;
     int16_t *src_a = NULL, *src_b = NULL;
     float *ref = NULL, *mixbuf = NULL;
     int16_t *pcm = NULL;
     char path[512];
     limiter_cfg_t lim;
     comp_soft_cfg_t comp;
-    comp_soft_cfg_t comp_dr, comp_rms, comp_fb;
+    comp_soft_cfg_t comp_dr, comp_rms, comp_fb, comp_sc, comp_up;
     truepeak_cfg_t tplim;
-    algo_t algos[15];
+    algo_t algos[17];
 
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -765,6 +768,25 @@ int main(int argc, char **argv)
     comp_fb.pregain      = 1.0f;
     comp_fb.fs           = fs;
 
+    /* [16] 侧链 ducking / [17] Upward：参数骨架全沿 [8]（条款票 #43） */
+    memset(&comp_sc, 0, sizeof(comp_sc));
+    comp_sc.threshold_db = -18.0f;
+    comp_sc.ratio        = 4.0f;
+    comp_sc.knee_db      = 6.0f;
+    comp_sc.atk_ms       = 10.0f;
+    comp_sc.rel_ms       = 100.0f;
+    comp_sc.pregain      = 1.0f;
+    comp_sc.fs           = fs;
+
+    memset(&comp_up, 0, sizeof(comp_up));
+    comp_up.threshold_db = -18.0f;
+    comp_up.ratio        = 4.0f;
+    comp_up.knee_db      = 6.0f;
+    comp_up.atk_ms       = 10.0f;
+    comp_up.rel_ms       = 100.0f;   /* 不设提升上限：代价以 gain_max 呈现 */
+    comp_up.pregain      = 1.0f;
+    comp_up.fs           = fs;
+
     memset(&tplim, 0, sizeof(tplim));
     tplim.ceiling = 0.891251f;   /* −1 dBTP（EBU R128 §m 上限） */
     tplim.look_ms = 5.0f;
@@ -803,7 +825,11 @@ int main(int argc, char **argv)
     algos[13].fn = mix_comp_rms_detect;      algos[13].ctx = &comp_rms;
     algos[14].name = "反馈型压缩器";          algos[14].file = "15_feedback_comp.wav";
     algos[14].fn = mix_comp_feedback;        algos[14].ctx = &comp_fb;
-    nalgo = 15;
+    algos[15].name = "侧链 ducking 压缩器";   algos[15].file = "16_sidechain_ducking.wav";
+    algos[15].fn = mix_comp_sidechain_duck;  algos[15].ctx = &comp_sc;
+    algos[16].name = "Upward 压缩器";         algos[16].file = "17_upward.wav";
+    algos[16].fn = mix_comp_upward;          algos[16].ctx = &comp_up;
+    nalgo = 17;
 
     /* ---- 逐条链路：处理 -> 响度对齐 -> 度量 -> 写 WAV ---- */
     for (i = 0; i < nalgo; i++) {
@@ -848,6 +874,13 @@ int main(int argc, char **argv)
     comp_fb_hard_prog = comp_fb.hard_clips;
     comp_fb_avg_gain  = comp_fb.gain_sum;
     comp_fb_min_gain  = comp_fb.gain_min;
+    comp_sc_hard_prog = comp_sc.hard_clips;
+    comp_sc_avg_gain  = comp_sc.gain_sum;
+    comp_sc_min_gain  = comp_sc.gain_min;
+    comp_up_hard_prog = comp_up.hard_clips;
+    comp_up_avg_gain  = comp_up.gain_sum;
+    comp_up_min_gain  = comp_up.gain_min;
+    comp_up_max_gain  = comp_up.gain_max;   /* 最大提升量（§2.8 必报项） */
 
     /* ---- 过载双音测试：单音 0 dBFS，合成峰值 +6 dBFS ---- */
     {
@@ -919,6 +952,14 @@ int main(int argc, char **argv)
     printf("反馈型压缩器: 平均增益 %.1f dB, 最小增益 %.1f dB（最大衰减 %.1f dB）, 安全钳位 %ld, T=%.0f dBFS, R=%.0f:1, 硬拐点, 释放 %.0f ms\n",
            to_db(comp_fb_avg_gain), to_db(comp_fb_min_gain), -to_db(comp_fb_min_gain),
            comp_fb_hard_prog, comp_fb.threshold_db, comp_fb.ratio, comp_fb.rel_ms);
+    printf("侧链 ducking 压缩器: 平均增益 %.1f dB, 最小增益 %.1f dB（最大衰减 %.1f dB）, 安全钳位 %ld, T=%.0f dBFS, R=%.0f:1, W=%.0f dB, 起控 %.0f ms, 释放 %.0f ms\n",
+           to_db(comp_sc_avg_gain), to_db(comp_sc_min_gain), -to_db(comp_sc_min_gain),
+           comp_sc_hard_prog, comp_sc.threshold_db, comp_sc.ratio, comp_sc.knee_db,
+           comp_sc.atk_ms, comp_sc.rel_ms);
+    printf("Upward 压缩器: 平均增益 %.1f dB, 最大提升 %.1f dB, 最小增益 %.1f dB, 安全钳位 %ld, T=%.0f dBFS, R=%.0f:1, W=%.0f dB, 起控 %.0f ms, 释放 %.0f ms\n",
+           to_db(comp_up_avg_gain), to_db(comp_up_max_gain), to_db(comp_up_min_gain),
+           comp_up_hard_prog, comp_up.threshold_db, comp_up.ratio, comp_up.knee_db,
+           comp_up.atk_ms, comp_up.rel_ms);
     printf("真峰值限幅器: 平均增益 %.1f dB, 最小增益 %.1f dB, 安全钳位 %ld, 前瞻 %.1f ms, 起控 %.1f ms, 释放 %.0f ms, ceiling %.4f (%.1f dBTP)\n",
            to_db(tp_avg_gain), to_db(tp_min_gain), tp_hard_prog,
            tplim.look_ms, tplim.atk_ms, tplim.rel_ms, tplim.ceiling,

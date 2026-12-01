@@ -50,4 +50,24 @@ long mix_comp_rms_detect(const int16_t *a, const int16_t *b,
 long mix_comp_feedback(const int16_t *a, const int16_t *b,
                        float *out, int n, void *ctx);
 
+/*
+ * [16] 侧链 ducking 压缩器：检测源由 a+b 换成 b（Giannoulis §3.1.1 侧链表述）。
+ *   单变量差异：增益计算机/软拐点/起释/T·R·W 全部沿 [8]，只换检测源——
+ *   检测器看 `b`，增益乘在 `a` 上，`b` 原样混入：out = a·g(b) + b。
+ *   需求[8] 连人声一起压，本链只压音乐，输出内容不同（§6.16 / §3.2）。
+ *   增益 ≤ 1（Eq(4) + 显式钳 0）；双音下 b 恒定→闪退化为常数增益。
+ */
+long mix_comp_sidechain_duck(const int16_t *a, const int16_t *b,
+                             float *out, int n, void *ctx);
+
+/*
+ * [17] Upward 压缩器：Eq(4) 的镜像形式 cdB_up(xG) = -cdB_down(2T - xG)
+ *   （本仓库构造，ADR-0008）——阈值下提增益、阈值上单位增益。
+ *   检测器与 [8] 相同（a+b），单变量差异只有增益方向：钳位反转为
+ *   `if (g_db < 0) g_db = 0;`。T/R/W/起释沿 [8]；不设提升上限
+ *   （代价以必报指标 `gain_max` 呈现，§2.8）。
+ */
+long mix_comp_upward(const int16_t *a, const int16_t *b,
+                     float *out, int n, void *ctx);
+
 #endif

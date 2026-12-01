@@ -1,17 +1,21 @@
 /*
- * comp_variants.c — 软拐点压缩器三变体（[13] 双释放 / [14] RMS 侧链 / [15] 反馈拓扑）
+ * comp_variants.c — 软拐点压缩器五链路（[13] 双释放 / [14] RMS 侧链 /
+ * [15] 反馈拓扑 / [16] 侧链 ducking / [17] Upward）
  *
  * 出处：D. Giannoulis, M. Massberg, J. D. Reiss, "Digital Dynamic Range
  * Compressor Design—A Tutorial and Analysis", J. Audio Eng. Soc. 60(6),
- * 2012 June, pp. 399–408。条款定稿见票 #23（#24 执行）。
+ * 2012 June, pp. 399–408。条款定稿见票 #23（#24 执行）与票 #43（#44 执行）。
  *
  * 共用骨架（学 comp_soft.c，状态藏 ctx 模式）：
  *   累加 float 域 -> pregain -> 检测器（各变体唯一差异点）-> dB 变换 ->
  *   增益计算机 -> 线性域增益 -> 乘回样本 -> 安全钳位兜底（hard_clips）。
  *
- *   增益计算机为 [8] 的软拐点三分支抛物线 Eq(4)（[13][14]）或其 W=0 退化
- *   （硬拐点，[15]）；各分支均满足 yG <= xG，cdB = yG - xG <= 0，再叠加
- *   显式钳 0，增益只衰减不放大。
+ *   增益计算机为 [8] 的软拐点三分支抛物线 Eq(4)（[13][14][16]）或其 W=0 退化
+ *   （硬拐点，[15]）；[17] 用其镜像形式 cdB_up(xG) = −cdB_down(2T − xG)
+ *   （本仓库构造，见 docs/research/ducking-upward-sources.md §3）。
+ *   [13][14][15][16] 各分支均满足 yG <= xG，cdB = yG - xG <= 0，再叠加
+ *   显式钳 0，增益只衰减不放大；[17] 钳位反向（增益 >= 0）：
+ *   §2.3 的「增益只衰减不放大」只管 downward 链路（ADR-0008）。
  *
  *   α 系数（§2.3 Eq (5)(7)）：α = exp(-1/(tau·fs))，条款门槛的换算核对项。
  *
@@ -46,6 +50,7 @@ typedef struct {
     long  hard_clip;
     double gain_sum;
     float gain_min;
+    float gain_max;     /* [17] 最大提升量（线性，>= 1） */
 } comp_var_t;
 
 /* α = exp(-1/(τ·fs))，τ 单位 ms（§2.3 Eq (5)(7)） */
@@ -64,6 +69,7 @@ static void comp_var_init(comp_var_t *C, const comp_soft_cfg_t *cfg, int variant
     C->y1       = 0.0f;
     C->sq_acc   = 0.0f;
     C->gain_min = 1.0f;
+    C->gain_max = 1.0f;
 
     switch (variant) {
     case 13:                                /* Eq(14)：αR 快释放 + αA 慢平均 */
@@ -78,6 +84,11 @@ static void comp_var_init(comp_var_t *C, const comp_soft_cfg_t *cfg, int variant
     case 15:                                /* Eq(18)：释放 100 ms；attack 0 拓扑固有 */
         C->alpha_r = alpha_of(cfg->rel_ms, cfg->fs);
         C->alpha_a = 0.0f;
+        break;
+    case 16:                                /* [16] §3.1.1：Eq(15) 检测器沿 [8] */
+    case 17:                                /* [17] 镜像 Eq(4)：检测器沿 [8] */
+        C->alpha_a = alpha_of(cfg->atk_ms, cfg->fs);
+        C->alpha_r = alpha_of(cfg->rel_ms, cfg->fs);
         break;
     default:
         break;
@@ -106,6 +117,28 @@ static float var_knee_gain_db(const comp_var_t *C, float xg)
     return (C->threshold_db - xg) * (1.0f - 1.0f / C->ratio);
 }
 
+/* [17] 镜像增益计算机 −cdB_down(2T − xG)：输入电平 x（dB），
+ * 返回增益量（dB，>= 0，阈值下提升、阈值上单位增益） */
+static float var_upward_gain_db(const comp_var_t *C, float xg)
+{
+    float over = 2.0f * (xg - C->threshold_db);   /* 2(xG - T) */
+    float z;
+
+    if (C->knee_db > 0.0f) {
+        if (over > C->knee_db) {
+            return 0.0f;                          /* 阈值上：单位增益 */
+        }
+        if (over >= -C->knee_db) {
+            z = C->threshold_db - xg + C->knee_db * 0.5f;
+            return (1.0f - 1.0f / C->ratio) * z * z / (2.0f * C->knee_db);
+        }
+    } else if (xg >= C->threshold_db) {           /* W=0：硬拐点 */
+        return 0.0f;
+    }
+    /* 阈值下：cdB = (1 - 1/R)(T - xG) */
+    return (1.0f - 1.0f / C->ratio) * (C->threshold_db - xg);
+}
+
 /*
  * [13] 双释放压缩器：Eq(14) decoupled 检测器 + [8] 增益计算机。
  *
@@ -127,6 +160,7 @@ long mix_comp_dual_release(const int16_t *a, const int16_t *b,
     cfg->hard_clips = 0;
     cfg->gain_sum = 0.0;
     cfg->gain_min = 1.0f;
+    cfg->gain_max = 1.0f;                /* 本链路增益只衰减，不提升 */
 
     comp_var_init(&C, cfg, 13);
 
@@ -183,6 +217,7 @@ long mix_comp_rms_detect(const int16_t *a, const int16_t *b,
     cfg->hard_clips = 0;
     cfg->gain_sum = 0.0;
     cfg->gain_min = 1.0f;
+    cfg->gain_max = 1.0f;                /* 本链路增益只衰减，不提升 */
 
     comp_var_init(&C, cfg, 14);
     if (!C.win) {                              /* 分配失败：安全退化 */
@@ -256,6 +291,7 @@ long mix_comp_feedback(const int16_t *a, const int16_t *b,
     cfg->hard_clips = 0;
     cfg->gain_sum = 0.0;
     cfg->gain_min = 1.0f;
+    cfg->gain_max = 1.0f;                /* 本链路增益只衰减，不提升 */
 
     comp_var_init(&C, cfg, 15);
     yg_prev = -180.0f;                         /* yG[−1]：起始 cdB ≤ 0 */
@@ -296,5 +332,149 @@ long mix_comp_feedback(const int16_t *a, const int16_t *b,
     cfg->hard_clips = C.hard_clip;
     cfg->gain_sum = C.gain_sum / (double)n;
     cfg->gain_min = C.gain_min;
+    return C.hard_clip;
+}
+
+/*
+ * [16] 侧链 ducking 压缩器：检测源 a+b -> b（Giannoulis §3.1.1 侧链表述）。
+ *
+ * 单变量差异：检测器、增益计算机、软拐点、起释、T/R/W 全部沿 [8]，只把
+ * 检测器输入换成 `b`（人声侧链），增益只乘在被闪避的 `a`（音乐）上，
+ * `b` 原样混入（§6.16 登记式）：
+ *
+ *   out[i] = a[i]·pregain·g(xL(b[i]·pregain)) + b[i]·pregain
+ *
+ * 与 [8] 的输出内容不同（[8] 连人声一起压），这正是 §3.2 听感组要判的
+ * 东西，不是纯增益对照——纯增益对照由固定系数探索组承担。
+ *
+ * 双音判读：双音下 `b` 恒定 -> 检测电平恒定 -> 闪避退化为常数增益，被
+ * measure() 的单一 fit_gain 吸收，互调残差近 −inf。这不是「测不出它」，
+ * 而是「它确实不引入波形失真」的正面证据（§2.8）；判别力在节目素材上。
+ *
+ * 增益只衰减（Eq(4) + 显式钳 0），gain_max 恒为 1.0。
+ */
+long mix_comp_sidechain_duck(const int16_t *a, const int16_t *b,
+                             float *out, int n, void *ctx)
+{
+    comp_soft_cfg_t *cfg = (comp_soft_cfg_t *)ctx;
+    comp_var_t C;
+    int i;
+
+    cfg->active_samples = 0;
+    cfg->hard_clips = 0;
+    cfg->gain_sum = 0.0;
+    cfg->gain_min = 1.0f;
+    cfg->gain_max = 1.0f;                /* 本链路增益只衰减，不提升 */
+
+    comp_var_init(&C, cfg, 16);
+
+    for (i = 0; i < n; i++) {
+        float xa, xb, xl, xg, g_db, g, y;
+
+        xa = (float)a[i] / 32768.0f * cfg->pregain;   /* 被闪避的音乐 */
+        xb = (float)b[i] / 32768.0f * cfg->pregain;   /* 侧链兼混入的人声 */
+
+        /* 检测：侧链输入 xL = |b|，分支峰值检测器 Eq (15) 沿 [8] */
+        xl = fabsf(xb);
+        if (xl < 1e-9f) xl = 1e-9f;           /* 静音期 log10 的下限保护 */
+        if (xl > C.env) {
+            C.env = C.alpha_a * C.env + (1.0f - C.alpha_a) * xl;
+        } else {
+            C.env = C.alpha_r * C.env;
+        }
+
+        /* 增益计算机 Eq (4)：xG = 20·log10(yL)，cdB = yG - xG */
+        xg = 20.0f * log10f(C.env);
+        g_db = var_knee_gain_db(&C, xg);
+        if (g_db > 0.0f) g_db = 0.0f;         /* 只衰减不放大（门槛条款） */
+        g = powf(10.0f, g_db * 0.05f);
+
+        y = xa * g + xb;                      /* 只压音乐，人声原样混入 */
+        if (y > 1.0f)  { y = 1.0f;  C.hard_clip++; }
+        if (y < -1.0f) { y = -1.0f; C.hard_clip++; }
+        out[i] = y;
+
+        if (g < 0.999f) C.active++;
+        C.gain_sum += (double)g;
+        if (g < C.gain_min) C.gain_min = g;
+    }
+
+    cfg->active_samples = C.active;
+    cfg->hard_clips = C.hard_clip;
+    cfg->gain_sum = C.gain_sum / (double)n;
+    cfg->gain_min = C.gain_min;
+    return C.hard_clip;
+}
+
+/*
+ * [17] Upward 压缩器：Eq(4) 的镜像形式（本仓库构造，ADR-0008）
+ *
+ *   cdB_up(xG) = -cdB_down(2T - xG)
+ *     = 0                                      2(xG - T) >  W   （阈值上）
+ *     = (1 - 1/R)(T - xG + W/2)^2 / (2W)      |2(xG - T)| <= W  （拐点区）
+ *     = (1 - 1/R)(T - xG)                      2(xG - T) < -W   （阈值下）
+ *
+ * 推导与两个接点的连续性验证见 docs/research/ducking-upward-sources.md §3。
+ * 检测器、起释、T/R/W 沿 [8]，单变量差异只有增益方向：钳位反转为
+ * `if (g_db < 0) g_db = 0;`（§2.3「只衰减不放大」只管 downward，ADR-0008）。
+ *
+ * 不设提升上限（§2.8）：提升量由 T 与 R 数学上决定（R=4:1、T=−18 dBFS 时
+ * −30/−40/−60 dBFS 处分别 +9.0/+16.5/+31.5 dB），加 max boost 参数会破坏
+ * 单变量原则且无出处；噪声底一并抬高的代价以必报指标 gain_max 呈现。
+ *
+ * 统计：active 计 g > 1.001 的样本数（增益偏离方向与 downward 相反），
+ * gain_min 通常为 1.0（阈值上单位增益），gain_max 为最大提升量。
+ */
+long mix_comp_upward(const int16_t *a, const int16_t *b,
+                     float *out, int n, void *ctx)
+{
+    comp_soft_cfg_t *cfg = (comp_soft_cfg_t *)ctx;
+    comp_var_t C;
+    int i;
+
+    cfg->active_samples = 0;
+    cfg->hard_clips = 0;
+    cfg->gain_sum = 0.0;
+    cfg->gain_min = 1.0f;
+    cfg->gain_max = 1.0f;
+
+    comp_var_init(&C, cfg, 17);
+
+    for (i = 0; i < n; i++) {
+        float x, xl, xg, g_db, g, y;
+
+        x = (float)((int32_t)a[i] + (int32_t)b[i]) / 32768.0f * cfg->pregain;
+
+        /* 检测：与 [8] 同一分支峰值检测器 Eq (15) */
+        xl = fabsf(x);
+        if (xl < 1e-9f) xl = 1e-9f;
+        if (xl > C.env) {
+            C.env = C.alpha_a * C.env + (1.0f - C.alpha_a) * xl;
+        } else {
+            C.env = C.alpha_r * C.env;
+        }
+
+        /* 镜像增益计算机：阈值下提升、阈值上单位增益 */
+        xg = 20.0f * log10f(C.env);
+        g_db = var_upward_gain_db(&C, xg);
+        if (g_db < 0.0f) g_db = 0.0f;         /* 增益 >= 0：方向与 [8] 相反 */
+        g = powf(10.0f, g_db * 0.05f);
+
+        y = x * g;
+        if (y > 1.0f)  { y = 1.0f;  C.hard_clip++; }
+        if (y < -1.0f) { y = -1.0f; C.hard_clip++; }
+        out[i] = y;
+
+        if (g > 1.001f) C.active++;
+        C.gain_sum += (double)g;
+        if (g < C.gain_min) C.gain_min = g;
+        if (g > C.gain_max) C.gain_max = g;
+    }
+
+    cfg->active_samples = C.active;
+    cfg->hard_clips = C.hard_clip;
+    cfg->gain_sum = C.gain_sum / (double)n;
+    cfg->gain_min = C.gain_min;
+    cfg->gain_max = C.gain_max;
     return C.hard_clip;
 }
