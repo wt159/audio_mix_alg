@@ -69,6 +69,7 @@
 #include <math.h>
 
 #include "mix_algos.h"
+#include "mix_api.h"
 #include "limiter.h"
 #include "comp_soft.h"
 #include "truepeak.h"
@@ -332,6 +333,56 @@ static int wav_write_mono(const char *path, const int16_t *pcm, int n, int fs)
     return 0;
 }
 
+/* 立体声交错 16-bit 写出（口径 3，票 #51）：左右平面各 n 个 float，
+ * 按 L0 R0 L1 R1 ... 交错后写入。mono 链路继续走 wav_write_mono，
+ * 产物路径与听感包不变。 */
+static int wav_write_stereo(const char *path, const float *l, const float *r,
+                            int n, int fs)
+{
+    FILE *f = fopen(path, "wb");
+    unsigned char h[44];
+    uint32_t data_bytes = (uint32_t)n * 4;   /* 2 声道 × 2 字节 */
+    unsigned char *le;
+    int i;
+
+    if (!f) {
+        fprintf(stderr, "无法写入 %s\n", path);
+        return -1;
+    }
+
+    memcpy(h, "RIFF", 4);
+    wr_u32(h + 4, 36 + data_bytes);
+    memcpy(h + 8, "WAVEfmt ", 8);
+    wr_u32(h + 16, 16);              /* fmt chunk size */
+    wr_u16(h + 20, 1);               /* PCM */
+    wr_u16(h + 22, 2);               /* stereo */
+    wr_u32(h + 24, (uint32_t)fs);
+    wr_u32(h + 28, (uint32_t)fs * 4);/* byte rate */
+    wr_u16(h + 32, 4);               /* block align */
+    wr_u16(h + 34, 16);              /* bits */
+    memcpy(h + 36, "data", 4);
+    wr_u32(h + 40, data_bytes);
+
+    if (fwrite(h, 1, 44, f) != 44) { fclose(f); return -1; }
+
+    /* 按小端序写出，不依赖主机字节序 */
+    le = (unsigned char *)malloc((size_t)n * 4);
+    if (!le) { fclose(f); return -1; }
+    for (i = 0; i < n; i++) {
+        uint16_t ul = (uint16_t)to_pcm16(l[i]);
+        uint16_t ur = (uint16_t)to_pcm16(r[i]);
+        le[4 * i]     = (unsigned char)(ul & 0xFF);
+        le[4 * i + 1] = (unsigned char)((ul >> 8) & 0xFF);
+        le[4 * i + 2] = (unsigned char)(ur & 0xFF);
+        le[4 * i + 3] = (unsigned char)((ur >> 8) & 0xFF);
+    }
+    fwrite(le, 1, (size_t)n * 4, f);
+    free(le);
+
+    fclose(f);
+    return 0;
+}
+
 typedef struct {
     int16_t *pcm;
     int      n;
@@ -573,13 +624,13 @@ static void join_path(char *dst, size_t sz, const char *dir, const char *name)
  * 7. 主流程
  * ==========================================================================*/
 
-typedef long (*mix_fn)(const int16_t *, const int16_t *, float *, int, void *);
-
 typedef struct {
     const char *name;
     const char *file;
     mix_fn      fn;
     void       *ctx;
+    int         nin;      /* 输入路数；旧 17 条恒 2（两个源） */
+    int         nch_out;  /* 输出声道数：1 = mono（旧链路冻结），2 = stereo */
     metrics_t   prog;        /* 节目素材指标（响度对齐后） */
     double      match_db;    /* 响度对齐施加的增益 */
     double      imd_db;      /* 过载双音残差 */
@@ -608,6 +659,9 @@ int main(int argc, char **argv)
     const char *outdir = "audio_mix_out";
     const char *in1 = NULL, *in2 = NULL;
     int i, n, nalgo;
+    /* 节目声道数：本轮“要几声道输出”。旧 17 条都是单声道链路（nch_out=1），
+     * 所以今天是 1；立体声主跑随 #52 改成 2，届时 mono 链自动走适配层扇出。 */
+    const int prog_nch = 1;
     long lim_hard_prog = 0, comp_hard_prog = 0, tp_hard_prog = 0;
     long comp_dr_hard_prog = 0, comp_rms_hard_prog = 0, comp_fb_hard_prog = 0;
     long comp_sc_hard_prog = 0, comp_up_hard_prog = 0;
@@ -621,7 +675,7 @@ int main(int argc, char **argv)
     double comp_up_avg_gain = 1.0, comp_up_min_gain = 1.0, comp_up_max_gain = 1.0;
     double duck_path_resid = -999.0;   /* [16] 单路径残差（票 #47） */
     int16_t *src_a = NULL, *src_b = NULL;
-    float *ref = NULL, *mixbuf = NULL;
+    float *ref = NULL, *mixbuf = NULL, *mixbuf_r = NULL;
     float *tapbuf = NULL, *aref = NULL;   /* [16] 单路径残差（票 #47） */
     int16_t *pcm = NULL;
     char path[512];
@@ -723,10 +777,16 @@ int main(int argc, char **argv)
     /* ---- 公共缓冲 ---- */
     ref    = (float *)malloc((size_t)n * sizeof(float));
     mixbuf = (float *)malloc((size_t)n * sizeof(float));
+    /* 第二声道平面：今天没有链路声明 nch_out=2，分配留着挂 #57 的立体声链；
+     * 预先分配是为了让立体声分发分支不存在 NULL 平面这个坑。 */
+    mixbuf_r = (float *)malloc((size_t)n * sizeof(float));
     pcm    = (int16_t *)malloc((size_t)n * sizeof(int16_t));
     tapbuf = (float *)malloc((size_t)n * sizeof(float));   /* [16] 闪避路径 a·g */
     aref   = (float *)malloc((size_t)n * sizeof(float));   /* 单路径残差的参照 a */
-    if (!ref || !mixbuf || !pcm || !tapbuf || !aref) { fprintf(stderr, "内存不足\n"); return 1; }
+    if (!ref || !mixbuf || !mixbuf_r || !pcm || !tapbuf || !aref) {
+        fprintf(stderr, "内存不足\n");
+        return 1;
+    }
 
     for (i = 0; i < n; i++)
         ref[i] = (float)((int32_t)src_a[i] + (int32_t)src_b[i]) / 32768.0f;
@@ -844,18 +904,48 @@ int main(int argc, char **argv)
     algos[16].fn = mix_comp_upward;          algos[16].ctx = &comp_up;
     nalgo = 17;
 
-    /* ---- 逐条链路：处理 -> 响度对齐 -> 度量 -> 写 WAV ---- */
+    /* 旧 17 条全部 nin=2 / nch_out=1：单声道冻结（口径 3，票 #51）。
+     * nch_out 是**链路自身产出的声道数**，不是节目声道数；新链路只需在上一段
+     * 里改写这两个字段（nin 任意；nch_out=2 表示链路自己产出立体声）。 */
     for (i = 0; i < nalgo; i++) {
-        long clamped = algos[i].fn(src_a, src_b, mixbuf, n, algos[i].ctx);
-        double rms = buf_rms(mixbuf, n);
+        algos[i].nin = 2;
+        algos[i].nch_out = 1;
+    }
+
+    /* ---- 逐条链路：处理 -> 响度对齐 -> 度量 -> 写 WAV ----
+     * 平面视图（口径 2）：in 是 N 路输入平面，out 是 nch 路输出平面，均非交错。
+     * 节目声道数 prog_nch 是本轮的“要几声道”；链路声道数少于它时走 mono 适配层
+     * 扇出（口径 3）。旧 17 条两者都是 1，直接调，指标与写出路径不变。 */
+    for (i = 0; i < nalgo; i++) {
+        const int16_t *inv[2];
+        float *outv[2];
+        long clamped;
+        double rms;
         float g = 1.0f;
         int k;
+
+        inv[0] = src_a;  inv[1] = src_b;
+        outv[0] = mixbuf; outv[1] = mixbuf_r;
+
+        if (algos[i].nch_out < prog_nch) {
+            /* mono 链路扇出到节目声道数（口径 3） */
+            clamped = mix_mono_adapt(algos[i].fn, inv, algos[i].nin, outv,
+                                     prog_nch, n, algos[i].ctx);
+        } else {
+            clamped = algos[i].fn(inv, algos[i].nin, outv, algos[i].nch_out,
+                                  n, algos[i].ctx);
+        }
+        rms = buf_rms(mixbuf, n);
 
         if (match_on && rms > 1e-9) {
             g = (float)(pow(10.0, match_db / 20.0) / rms);
             if (g > 1.0f) g = 1.0f;          /* 只衰减，避免重新削波 */
         }
-        if (g != 1.0f) buf_scale(mixbuf, n, g);
+        /* 响度对齐按声道 0 的 RMS 算（单声道口径）；立体声的能量和口径见 #53 */
+        if (g != 1.0f) {
+            buf_scale(mixbuf, n, g);
+            if (prog_nch == 2) buf_scale(mixbuf_r, n, g);
+        }
 
         algos[i].match_db = 20.0 * log10((double)g);
         measure(mixbuf, ref, n, &algos[i].prog);
@@ -864,8 +954,12 @@ int main(int argc, char **argv)
         algos[i].prog.dbtp     = truepeak_dbtp(mixbuf, n);
 
         join_path(path, sizeof(path), outdir, algos[i].file);
-        for (k = 0; k < n; k++) pcm[k] = to_pcm16(mixbuf[k]);
-        wav_write_mono(path, pcm, n, fs);
+        if (prog_nch == 2) {
+            wav_write_stereo(path, mixbuf, mixbuf_r, n, fs);
+        } else {
+            for (k = 0; k < n; k++) pcm[k] = to_pcm16(mixbuf[k]);
+            wav_write_mono(path, pcm, n, fs);
+        }
     }
 
     /* 保存节目素材的限幅器/压缩器统计，避免被后面的双音测试覆盖 */
@@ -909,8 +1003,9 @@ int main(int argc, char **argv)
         int16_t *tb = (int16_t *)malloc((size_t)tn * sizeof(int16_t));
         float *tref = (float *)malloc((size_t)tn * sizeof(float));
         float *tout = (float *)malloc((size_t)tn * sizeof(float));
+        float *tout_r = (float *)malloc((size_t)tn * sizeof(float));
 
-        if (ta && tb && tref && tout) {
+        if (ta && tb && tref && tout && tout_r) {
             int k;
             make_two_tone(ta, tb, tn, fs, 0.0);
             for (k = 0; k < tn; k++)
@@ -918,12 +1013,25 @@ int main(int argc, char **argv)
 
             for (k = 0; k < nalgo; k++) {
                 metrics_t m;
-                algos[k].fn(ta, tb, tout, tn, algos[k].ctx);
+                const int16_t *tinv[2];
+                float *toutv[2];
+
+                tinv[0] = ta;    tinv[1] = tb;
+                toutv[0] = tout; toutv[1] = tout_r;
+                /* 双音今天只造单声道素材（口径 9 的 L/R 反相版在 #52）；
+                 * 指标取声道 0，立体声判读列见 #53。 */
+                if (algos[k].nch_out < prog_nch) {
+                    mix_mono_adapt(algos[k].fn, tinv, algos[k].nin, toutv,
+                                   prog_nch, tn, algos[k].ctx);
+                } else {
+                    algos[k].fn(tinv, algos[k].nin, toutv, algos[k].nch_out,
+                                tn, algos[k].ctx);
+                }
                 measure(tout, tref, tn, &m);
                 algos[k].imd_db = m.resid_db;
             }
         }
-        free(ta); free(tb); free(tref); free(tout);
+        free(ta); free(tb); free(tref); free(tout); free(tout_r);
     }
 
     /* ---- 快照锁（口径 10）：全表指标按机器可读格式落盘 ---- */
@@ -954,8 +1062,11 @@ int main(int argc, char **argv)
         printf("快照: %s\n", spath);
     }
 
-    /* ---- 输出表格 ---- */
-    print_padded("方案", 22);
+    /* ---- 输出表格 ----
+     * 名称列 23 宽：最长链路名 `contra (a^2+b^2)/(a+b)` 正好 22 列，
+     * 再窄的话紧跟其后的「通道」列会与名称粘连。 */
+    print_padded("方案", 23);
+    print_padded("通道", 8);
     print_right("峰值dBFS", 9);
     print_right("RMSdBFS", 8);
     print_right("波峰因数", 9);
@@ -965,13 +1076,14 @@ int main(int argc, char **argv)
     print_right("波形残差dB", 12);
     print_right("互调残差dB", 12);
     putchar('\n');
-    printf("---------------------------------------------------------------------------------------------------\n");
+    printf("------------------------------------------------------------------------------------------------------------\n");
     for (i = 0; i < nalgo; i++) {
         char s1[32], s2[32];
         fmt_db(s1, sizeof(s1), algos[i].prog.shape_db);
         fmt_db(s2, sizeof(s2), algos[i].imd_db);
 
-        print_padded(algos[i].name, 22);
+        print_padded(algos[i].name, 23);
+        print_padded(prog_nch == 2 ? "stereo" : "mono", 8);
         printf("%9.1f%8.1f%9.1f%9ld%9.1f%9.1f%12s%12s\n",
                to_db(algos[i].prog.peak),
                to_db(algos[i].prog.rms),
@@ -981,7 +1093,7 @@ int main(int argc, char **argv)
                algos[i].prog.dbtp,
                s1, s2);
     }
-    printf("---------------------------------------------------------------------------------------------------\n");
+    printf("------------------------------------------------------------------------------------------------------------\n");
     printf("限幅器: 平均增益 %.1f dB, 最小增益 %.1f dB, 安全钳位 %ld, 前瞻 %.1f ms, 起控 %.1f ms, 释放 %.0f ms\n",
            to_db(lim_avg_gain), to_db(lim_min_gain), lim_hard_prog,
            lim.look_ms, lim.atk_ms, lim.rel_ms);
@@ -1036,7 +1148,7 @@ int main(int argc, char **argv)
     for (i = 0; i < nalgo; i++) printf("  %s/%s\n", outdir, algos[i].file);
 
     free(src_a); free(src_b);
-    free(ref); free(mixbuf); free(pcm);
+    free(ref); free(mixbuf); free(mixbuf_r); free(pcm);
     free(tapbuf); free(aref);
     return 0;
 }

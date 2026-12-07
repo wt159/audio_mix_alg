@@ -4,7 +4,7 @@
 
 布局：`src/main.c` 是入口（指标、WAV I/O、合成素材、表格输出、主流程）；被测算法和参考链路在同一 `src/` 目录：
 
-- `src/mix_algos.{c,h}` — 九个逐样本公式（被测对象，链路 1/2/3/4/6/7/10/11/12）；
+- `src/mix_api.{c,h}` — 链路统一签名（N 路 int16 输入平面 -> nch 路 float 输出平面）与 mono 适配层；签名契约、平面语义与旧链路冻结口径写在这里。
 - `src/limiter.{c,h}` — 前瞻限幅器与 float 参考链路（链路 5）；
 - `src/comp_soft.{c,h}` — 软拐点压缩器（链路 8）；
 - `src/comp_variants.{c,h}` — 压缩器五链路：双释放/RMS 侧链/反馈拓扑/侧链 ducking/Upward（链路 13/14/15/16/17）；
@@ -57,7 +57,7 @@ audio_mix --outdir out             指定输出目录
 ```
 cmake -S . -B build                 # 配置（有 Ninja 可加 -G Ninja）
 cmake --build build                 # release: -O2 -Wall -Wextra -pedantic
-cmake --build build --target test   # 四条冒烟：合成素材 + WAV 输入，release/debug 各两条
+cmake --build build --target test   # 六条：四条冒烟 + 不变量 + 快照锁
 ```
 
 产物都在 `build/`：`build/audio_mix`（release）与 `build/audio_mix_debug`（ASan/UBSan，调试算法问题时用）。删掉 `build/` 即干净重建。构建契约见 `docs/adr/0006-cmake-build-system.md`。

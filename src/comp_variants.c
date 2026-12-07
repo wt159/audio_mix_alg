@@ -149,9 +149,16 @@ static float var_upward_gain_db(const comp_var_t *C, float xg)
  * 起控沿 y1 = max 即时保留（decoupled 结构无独立起控系数；cfg->atk_ms
  * 为骨架保留值，[8] 的 10 ms 语义不适用于本拓扑）。
  */
-long mix_comp_dual_release(const int16_t *a, const int16_t *b,
-                           float *out, int n, void *ctx)
+long mix_comp_dual_release(const int16_t *const *in, int nin,
+                           float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     comp_soft_cfg_t *cfg = (comp_soft_cfg_t *)ctx;
     comp_var_t C;
     int i;
@@ -205,9 +212,16 @@ long mix_comp_dual_release(const int16_t *a, const int16_t *b,
  * 作用于 RMS 包络的升降（§2.3.1 检测器 + §2.3.3 平滑的标准组合）。
  * 与直接窗计算的一致性由门槛采样验证（≤0.5 dB，票 #23）。
  */
-long mix_comp_rms_detect(const int16_t *a, const int16_t *b,
-                         float *out, int n, void *ctx)
+long mix_comp_rms_detect(const int16_t *const *in, int nin,
+                         float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     comp_soft_cfg_t *cfg = (comp_soft_cfg_t *)ctx;
     comp_var_t C;
     float atk, rel;
@@ -279,9 +293,16 @@ long mix_comp_rms_detect(const int16_t *a, const int16_t *b,
  * 是拓扑固有收录语义（ADR-0005：样本峰不设门槛，落表观察）；稳态由
  * τR 平滑，条款替代门槛「稳态段输出峰 ≤ 0 dBFS」由跑数验证。
  */
-long mix_comp_feedback(const int16_t *a, const int16_t *b,
-                       float *out, int n, void *ctx)
+long mix_comp_feedback(const int16_t *const *in, int nin,
+                       float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     comp_soft_cfg_t *cfg = (comp_soft_cfg_t *)ctx;
     comp_var_t C;
     float yg_prev;
@@ -353,9 +374,16 @@ long mix_comp_feedback(const int16_t *a, const int16_t *b,
  *
  * 增益只衰减（Eq(4) + 显式钳 0），gain_max 恒为 1.0。
  */
-long mix_comp_sidechain_duck(const int16_t *a, const int16_t *b,
-                             float *out, int n, void *ctx)
+long mix_comp_sidechain_duck(const int16_t *const *in, int nin,
+                             float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     comp_soft_cfg_t *cfg = (comp_soft_cfg_t *)ctx;
     comp_var_t C;
     int i;
@@ -426,9 +454,16 @@ long mix_comp_sidechain_duck(const int16_t *a, const int16_t *b,
  * 统计：active 计 g > 1.001 的样本数（增益偏离方向与 downward 相反），
  * gain_min 通常为 1.0（阈值上单位增益），gain_max 为最大提升量。
  */
-long mix_comp_upward(const int16_t *a, const int16_t *b,
-                     float *out, int n, void *ctx)
+long mix_comp_upward(const int16_t *const *in, int nin,
+                     float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     comp_soft_cfg_t *cfg = (comp_soft_cfg_t *)ctx;
     comp_var_t C;
     int i;

@@ -11,6 +11,7 @@ set(CMAKE_C_EXTENSIONS OFF)   # -std=c99，不是 gnu99
 # 源清单显式登记，不用 file(GLOB)：沿用 ADR-0001「新文件漏编在链接期报错」。
 # ALGO_SRCS = 不含 main() 的算法模块（两个可执行文件与不变量测试共用）。
 set(ALGO_SRCS
+    src/mix_api.c
     src/mix_algos.c
     src/limiter.c
     src/comp_soft.c

@@ -98,9 +98,16 @@ static float limiter_step(limiter_t *L, float x)
  *   2) 非线性只出现在限幅器，且带时间常数（有"记忆"），
  *      因此能区分"持续很响"和"瞬时峰值"，不会把所有样本一视同仁地压缩。
  */
-long mix_float_limiter(const int16_t *a, const int16_t *b,
-                       float *out, int n, void *ctx)
+long mix_float_limiter(const int16_t *const *in, int nin,
+                       float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     limiter_cfg_t *cfg = (limiter_cfg_t *)ctx;
     limiter_t L;
     float *tmp;

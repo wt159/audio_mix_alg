@@ -26,9 +26,16 @@
  * 钳位统计恒 0：曲线不触 ±1，无钳位样本可言（与 tanh「永不硬削波」
  * 同措辞方向，条款票 #23 明示）；输入域不设界（arctan 全实轴有定义）。
  */
-long mix_audio_arctan(const int16_t *a, const int16_t *b,
-                      float *out, int n, void *ctx)
+long mix_audio_arctan(const int16_t *const *in, int nin,
+                      float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     const double alpha = 1.5707963267948966;   /* π/2：原点斜率对齐系数 */
     const double k2pi = 0.6366197723675814;    /* 2/π */
     int i;
@@ -45,9 +52,16 @@ long mix_audio_arctan(const int16_t *a, const int16_t *b,
  * [1] 简单相加 + 硬饱和。
  * 未过载时输出与输入严格线性（残差为 -inf），只有超过满量程的样本被削平。
  */
-long mix_audio_simple(const int16_t *a, const int16_t *b,
-                      float *out, int n, void *ctx)
+long mix_audio_simple(const int16_t *const *in, int nin,
+                      float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     long clamped = 0;
     int i;
     (void)ctx;
@@ -66,9 +80,16 @@ long mix_audio_simple(const int16_t *a, const int16_t *b,
  * 注意：C 的整数除法向零截断，正负半周舍入方向不一致，
  *      工程实现通常写成 (a + b + 1) >> 1。
  */
-long mix_audio_average(const int16_t *a, const int16_t *b,
-                       float *out, int n, void *ctx)
+long mix_audio_average(const int16_t *const *in, int nin,
+                       float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     int i;
     (void)ctx;
 
@@ -88,9 +109,16 @@ long mix_audio_average(const int16_t *a, const int16_t *b,
  * 另外，它的分支条件是"同号"，并非 Viktor Toth 原文的"是否低于中点值"
  * ——原文要求先把有符号样本偏移到无符号域再分两支。
  */
-long mix_audio_no_clipping(const int16_t *a, const int16_t *b,
-                           float *out, int n, void *ctx)
+long mix_audio_no_clipping(const int16_t *const *in, int nin,
+                           float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     long clamped = 0;
     int i;
     (void)ctx;
@@ -125,9 +153,16 @@ long mix_audio_no_clipping(const int16_t *a, const int16_t *b,
  *       输入变化 1 个 LSB，输出在 +满量程 / 0 / -满量程 之间跳变。
  * 分子用 int64 计算，避免 (a^2+b^2)/s 在 s 很小时溢出 int32。
  */
-long mix_audio_your_formula(const int16_t *a, const int16_t *b,
-                            float *out, int n, void *ctx)
+long mix_audio_your_formula(const int16_t *const *in, int nin,
+                            float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     long clamped = 0;
     int i;
     (void)ctx;
@@ -177,9 +212,16 @@ long mix_audio_your_formula(const int16_t *a, const int16_t *b,
  *       线性段的 0.5 相差 6 dB（C0 断裂），实测波形残差 -11.0 dB（默认 8 s），
  *       比它要修复的硬饱和（-27.9 dB）反方向差 17 dB；本版按 ADR-0007 修正，旧值不复用。
  */
-long mix_audio_tanh_sat(const int16_t *a, const int16_t *b,
-                        float *out, int n, void *ctx)
+long mix_audio_tanh_sat(const int16_t *const *in, int nin,
+                        float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     const double k = 2.0;
     long clamped = 0;
     int i;
@@ -222,9 +264,16 @@ long mix_audio_tanh_sat(const int16_t *a, const int16_t *b,
  *     输出恒有界 |y| <= 2/3（约 -3.5 dBFS），数学上不会削波。
  * 钳位统计语义与 [6] tanh 一致：统计 |x|>1 进入平台段的样本数。
  */
-long mix_audio_cubic_soft(const int16_t *a, const int16_t *b,
-                          float *out, int n, void *ctx)
+long mix_audio_cubic_soft(const int16_t *const *in, int nin,
+                          float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     long clamped = 0;
     int i;
     (void)ctx;
@@ -262,9 +311,16 @@ long mix_audio_cubic_soft(const int16_t *a, const int16_t *b,
  *   - 钳位统计语义（登记表 §2.6）：线性相加 |x|>1 时输入钳到 ±1 再过曲线；
  *     F 有界且 F(±1)=±1，钳位后无需再截断，仅计数。
  */
-long mix_audio_mulaw(const int16_t *a, const int16_t *b,
-                     float *out, int n, void *ctx)
+long mix_audio_mulaw(const int16_t *const *in, int nin,
+                     float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     const double mu = 255.0;
     const double denom = log(1.0 + mu);          /* ln 256 ≈ 5.545 */
     long clamped = 0;
@@ -298,9 +354,16 @@ long mix_audio_mulaw(const int16_t *a, const int16_t *b,
  *     结构上不属软削波（裁定一）；|x|=1/A 两侧斜率相同，C1 连续；
  *   - 端点 (0,0)、(1,1)，单调有界、奇对称；钳位统计语义与 [10] 相同（§2.6）。
  */
-long mix_audio_alaw(const int16_t *a, const int16_t *b,
-                    float *out, int n, void *ctx)
+long mix_audio_alaw(const int16_t *const *in, int nin,
+                    float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     const double aa = 87.6;
     const double denom = 1.0 + log(aa);          /* 1 + ln 87.6 ≈ 5.474 */
     const double linthr = 1.0 / aa;              /* 线性段阈值 1/A ≈ 0.0114 */

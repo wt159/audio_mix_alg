@@ -3,11 +3,14 @@
  *
  * limiter_cfg_t 是链路配置（主流程填充，统计字段为输出）；
  * 限幅器内部状态不对外暴露。结构与时间常数说明见 limiter.c。
+ * 签名契约见 mix_api.h；本链路是旧单声道链路（恒 nin=2 / nch_out=1）。
  */
 #ifndef LIMITER_H
 #define LIMITER_H
 
 #include <stdint.h>
+
+#include "mix_api.h"
 
 typedef struct {
     float ceiling;   /* 线性幅度上限，-1 dBFS = 0.8913 */
@@ -22,7 +25,7 @@ typedef struct {
     float  gain_min;       /* 输出：最小增益，用于求最大衰减 */
 } limiter_cfg_t;
 
-long mix_float_limiter(const int16_t *a, const int16_t *b,
-                       float *out, int n, void *ctx);
+long mix_float_limiter(const int16_t *const *in, int nin,
+                       float *const *outv, int nch, int n, void *ctx);
 
 #endif

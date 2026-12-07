@@ -196,9 +196,16 @@ static float tp_limiter_step(tp_limiter_t *L, float x)
  * ceiling，DAC sinc 重建后也不会越（欠读 ≤0.688 dB 已由 ceiling 的
  * −1 dBTP + 安全钳位双重余量覆盖）。返回安全钳位样本数。
  */
-long mix_truepeak_limiter(const int16_t *a, const int16_t *b,
-                          float *out, int n, void *ctx)
+long mix_truepeak_limiter(const int16_t *const *in, int nin,
+                          float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     truepeak_cfg_t *cfg = (truepeak_cfg_t *)ctx;
     tp_limiter_t L;
     float *tmp;

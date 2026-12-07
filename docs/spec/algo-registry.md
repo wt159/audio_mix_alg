@@ -23,7 +23,7 @@
 ### 2.1 通用（全部新算法）
 
 - `cmake --build build` 零警告（`-Wall -Wextra -pedantic`）。
-- `cmake --build build --target test` 全绿（五条：合成素材 `--sec 1` 与 WAV 输入路径，release 与 debug 各两条，加 `invariants` 的 §2.8 不变量回归）。
+- `cmake --build build --target test` 全绿（六条：合成素材 `--sec 1` 与 WAV 输入路径，release 与 debug 各两条，加 `invariants` 的不变量回归，加 `snapshot` 的 `--sec 2 --no-match` 全表快照锁）。
 - 指标行无 NaN/inf；`-inf` 残差 = 完全线性，属正常。
 - float 域输出 `|peak| ≤ 1.0`。
 

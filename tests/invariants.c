@@ -20,6 +20,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../src/mix_algos.h"
+#include "../src/mix_api.h"
 #include "../src/comp_variants.h"
 
 #define FS      48000
@@ -54,22 +56,38 @@ static void check_bounded(const char *what, const float *out, int n)
 }
 
 /* 直流输入下跑一条链路，返回末样本的输出与输入电平 */
-static void run_dc(long (*fn)(const int16_t *, const int16_t *, float *, int, void *),
-                   comp_soft_cfg_t *cfg, int16_t va, int16_t vb,
+static void run_dc(mix_fn fn, comp_soft_cfg_t *cfg, int16_t va, int16_t vb,
                    float *out, float *tap, double *out_x, double *in_x)
 {
     static int16_t a[N], b[N];
+    const int16_t *inv[2];
+    float *outv[1];
     int i;
 
     for (i = 0; i < N; i++) { a[i] = va; b[i] = vb; }
     memset(out, 0, (size_t)N * sizeof(float));
     if (tap) memset(tap, 0, (size_t)N * sizeof(float));
     cfg->tap = tap;
-    fn(a, b, out, N, cfg);
+    /* 统一签名（口径 2）：2 路输入、单声道输出 */
+    inv[0] = a; inv[1] = b;
+    outv[0] = out;
+    fn(inv, 2, outv, 1, N, cfg);
     cfg->tap = NULL;
 
     *out_x = (double)out[SETTLE];
     *in_x  = (double)((int32_t)va + (int32_t)vb) / 32768.0;
+}
+
+/* 单声道链路的一次调用（统一签名，口径 2）：2 路输入、单声道输出 */
+static long run_mono(mix_fn fn, const int16_t *a, const int16_t *b,
+                     float *out, int n, void *ctx)
+{
+    const int16_t *inv[2];
+    float *outv[1];
+
+    inv[0] = a; inv[1] = b;
+    outv[0] = out;
+    return fn(inv, 2, outv, 1, n, ctx);
 }
 
 static void cfg_init(comp_soft_cfg_t *c)
@@ -181,19 +199,19 @@ int main(void)
         /* n=1 */
         cfg_init(&cfg);
         ea[0] = 1000; eb[0] = -2000;
-        mix_comp_sidechain_duck(ea, eb, out, 1, &cfg);
+        run_mono(mix_comp_sidechain_duck, ea, eb, out, 1, &cfg);
         check_bounded("[16] n=1", out, 1);
         cfg_init(&cfg);
-        mix_comp_upward(ea, eb, out, 1, &cfg);
+        run_mono(mix_comp_upward, ea, eb, out, 1, &cfg);
         check_bounded("[17] n=1", out, 1);
 
         /* 全零：静音下 log10 保护不得产生 NaN/inf */
         for (i = 0; i < N; i++) { ea[i] = 0; eb[i] = 0; }
         cfg_init(&cfg);
-        mix_comp_sidechain_duck(ea, eb, out, N, &cfg);
+        run_mono(mix_comp_sidechain_duck, ea, eb, out, N, &cfg);
         check_bounded("[16] 全零输入", out, N);
         cfg_init(&cfg);
-        mix_comp_upward(ea, eb, out, N, &cfg);
+        run_mono(mix_comp_upward, ea, eb, out, N, &cfg);
         check_bounded("[17] 全零输入", out, N);
 
         /* 满幅交替 + pregain 4（过驱）：安全钳位必须兜住 */
@@ -203,11 +221,11 @@ int main(void)
         }
         cfg_init(&cfg);
         cfg.pregain = 4.0f;
-        mix_comp_sidechain_duck(ea, eb, out, N, &cfg);
+        run_mono(mix_comp_sidechain_duck, ea, eb, out, N, &cfg);
         check_bounded("[16] 满幅交替 pregain=4", out, N);
         cfg_init(&cfg);
         cfg.pregain = 4.0f;
-        mix_comp_upward(ea, eb, out, N, &cfg);
+        run_mono(mix_comp_upward, ea, eb, out, N, &cfg);
         check_bounded("[17] 满幅交替 pregain=4", out, N);
 
         /* 硬拐点 W=0（[17] 的 W=0 分支与软拐点不同一条路径） */
@@ -217,14 +235,62 @@ int main(void)
         }
         cfg_init(&cfg);
         cfg.knee_db = 0.0f;
-        mix_comp_upward(ea, eb, out, N, &cfg);
+        run_mono(mix_comp_upward, ea, eb, out, N, &cfg);
         check_bounded("[17] 硬拐点 W=0", out, N);
 
         /* 最低采样率 8000：α 系数极端但不越界 */
         cfg_init(&cfg);
         cfg.fs = 8000;
-        mix_comp_sidechain_duck(ea, eb, out, N, &cfg);
+        run_mono(mix_comp_sidechain_duck, ea, eb, out, N, &cfg);
         check_bounded("[16] fs=8000", out, N);
+    }
+
+    /* G. mono 适配层恒等性（票 #51 点 6）：nch=2 的两声道逐位相等，且逐位
+     * 等于 nch=1 的输出；链路的返回值（钳位样本数）也必须原样传出。
+     * 用无状态的 [2] 平均法与 [1] 硬饱和，排除 ctx 状态干扰。 */
+    {
+        static int16_t ga[N], gb[N];
+        static float o1[N], o2l[N], o2r[N];
+        const int16_t *gin[2];
+        float *gout1[1], *gout2[2];
+        long c1, c2;
+        int i, bad = 0;
+
+        for (i = 0; i < N; i++) {
+            ga[i] = (int16_t)(20000.0 * sin((double)i * 0.0031));
+            gb[i] = (int16_t)(17000.0 * sin((double)i * 0.0077 + 0.5));
+        }
+        gin[0] = ga; gin[1] = gb;
+        gout1[0] = o1;
+        gout2[0] = o2l; gout2[1] = o2r;
+
+        mix_mono_adapt(mix_audio_average, gin, 2, gout1, 1, N, NULL);
+        mix_mono_adapt(mix_audio_average, gin, 2, gout2, 2, N, NULL);
+
+        for (i = 0; i < N; i++) {
+            if (memcmp(&o2l[i], &o1[i], sizeof(float)) != 0) bad++;
+            if (memcmp(&o2r[i], &o1[i], sizeof(float)) != 0) bad++;
+        }
+        if (bad) {
+            failures++;
+            printf("  FAIL %-46s %d 个样本不一致\n",
+                   "mono 适配层 nch=2 逐位 == nch=1", bad);
+        } else {
+            printf("  ok   %-46s n=%d（两声道逐位相等）\n",
+                   "mono 适配层 nch=2 逐位 == nch=1", N);
+        }
+
+        /* 返回值不能被扇出吞掉（ga+gb 峰值 37000 > 32767，必有钳位） */
+        c1 = mix_audio_simple(gin, 2, gout1, 1, N, NULL);
+        c2 = mix_mono_adapt(mix_audio_simple, gin, 2, gout2, 2, N, NULL);
+        if (c1 != c2 || c1 == 0) {
+            failures++;
+            printf("  FAIL %-46s 适配层返回 %ld，直调返回 %ld\n",
+                   "mono 适配层透传钳位计数", c2, c1);
+        } else {
+            printf("  ok   %-46s %ld（两路一致且非 0）\n",
+                   "mono 适配层透传钳位计数", c2);
+        }
     }
 
     printf("INVARIANTS: %s（%d 项失败）\n", failures ? "FAIL" : "PASS", failures);

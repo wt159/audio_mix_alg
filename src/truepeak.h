@@ -11,11 +11,14 @@
  *
  * truepeak_cfg_t 是链路配置（主流程填充，统计字段为输出），
  * 模式学 limiter_cfg_t；FIR 历史与限幅器状态不对外暴露。
+ * 签名契约见 mix_api.h；本链路是旧单声道链路（恒 nin=2 / nch_out=1）。
  */
 #ifndef TRUEPEAK_H
 #define TRUEPEAK_H
 
 #include <stdint.h>
+
+#include "mix_api.h"
 
 typedef struct {
     float ceiling;        /* 真峰值上限，线性幅度，-1 dBTP = 0.891251 */
@@ -38,7 +41,7 @@ double truepeak_dbtp(const float *x, int n);
 /* 真峰值检测驱动的混音链路（统一签名，学 mix_float_limiter）：
  * float 域累加 -> pregain -> 4× FIR 真峰值检测驱动的 lookahead 限幅。
  * 返回安全钳位样本数。 */
-long mix_truepeak_limiter(const int16_t *a, const int16_t *b,
-                          float *out, int n, void *ctx);
+long mix_truepeak_limiter(const int16_t *const *in, int nin,
+                          float *const *outv, int nch, int n, void *ctx);
 
 #endif

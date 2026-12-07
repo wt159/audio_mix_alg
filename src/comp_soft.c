@@ -96,9 +96,16 @@ static float soft_knee_gain_db(const comp_soft_t *C, float xg)
  * 压缩器调动态（软拐点、慢起释、无前瞻）。两者同属动态链路，可在
  * 仓库的慢变增益剥离残差指标下公平对照。
  */
-long mix_soft_knee(const int16_t *a, const int16_t *b,
-                   float *out, int n, void *ctx)
+long mix_soft_knee(const int16_t *const *in, int nin,
+                   float *const *outv, int nch, int n, void *ctx)
 {
+    /* 统一签名适配（口径 2）：旧链路恒 nin=2 / nch_out=1，算术不动。 */
+    const int16_t *a = in[0];
+    const int16_t *b = in[1];
+    float *out = outv[0];
+    (void)nin;
+    (void)nch;
+
     comp_soft_cfg_t *cfg = (comp_soft_cfg_t *)ctx;
     comp_soft_t C;
     int i;

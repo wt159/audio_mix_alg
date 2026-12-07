@@ -9,6 +9,7 @@
  *
  * 配置与统计字段与 comp_soft_cfg_t 同构（见 comp_soft.h）；节目统计须在
  * 双音测试前由 main() 存走（双音复用会覆盖）。
+ * 签名契约见 mix_api.h；五条变体均为旧单声道链路（恒 nin=2 / nch_out=1）。
  */
 #ifndef COMP_VARIANTS_H
 #define COMP_VARIANTS_H
@@ -26,8 +27,8 @@
  * （原文 §2.3.3）。增益计算机、T/R/W 沿 [8]；attack 10 ms 为 cfg 骨架
  * 保留值（decoupled 拓扑无独立起控系数，前级 max 即时跟踪，见 .c 注）。
  */
-long mix_comp_dual_release(const int16_t *a, const int16_t *b,
-                           float *out, int n, void *ctx);
+long mix_comp_dual_release(const int16_t *const *in, int nin,
+                           float *const *outv, int nch, int n, void *ctx);
 
 /*
  * [14] RMS 侧链压缩器：检测器换 Giannoulis §2.3.1 Eq(9)——
@@ -36,8 +37,8 @@ long mix_comp_dual_release(const int16_t *a, const int16_t *b,
  * 窗同宽）；增益计算机/软拐点/起释沿 [8]（attack 10 ms、release 100 ms）。
  * RMS 对正弦比峰值低 ~3 dB，压缩量预期略少，此即对照维度。
  */
-long mix_comp_rms_detect(const int16_t *a, const int16_t *b,
-                         float *out, int n, void *ctx);
+long mix_comp_rms_detect(const int16_t *const *in, int nin,
+                         float *const *outv, int nch, int n, void *ctx);
 
 /*
  * [15] 反馈型压缩器：拓扑换 Giannoulis §3 Eq(18)——
@@ -47,8 +48,8 @@ long mix_comp_rms_detect(const int16_t *a, const int16_t *b,
  * T = −18 dBFS、R = 4:1 沿基座。增益只衰减（cdB ≤ 0 含起始样本）；
  * 反馈过冲为收录语义的一部分，样本峰与钳位数不设硬门槛（ADR-0005）。
  */
-long mix_comp_feedback(const int16_t *a, const int16_t *b,
-                       float *out, int n, void *ctx);
+long mix_comp_feedback(const int16_t *const *in, int nin,
+                       float *const *outv, int nch, int n, void *ctx);
 
 /*
  * [16] 侧链 ducking 压缩器：检测源由 a+b 换成 b（Giannoulis §3.1.1 侧链表述）。
@@ -57,8 +58,8 @@ long mix_comp_feedback(const int16_t *a, const int16_t *b,
  *   需求[8] 连人声一起压，本链只压音乐，输出内容不同（§6.16 / §3.2）。
  *   增益 ≤ 1（Eq(4) + 显式钳 0）；双音下 b 恒定→闪退化为常数增益。
  */
-long mix_comp_sidechain_duck(const int16_t *a, const int16_t *b,
-                             float *out, int n, void *ctx);
+long mix_comp_sidechain_duck(const int16_t *const *in, int nin,
+                             float *const *outv, int nch, int n, void *ctx);
 
 /*
  * [17] Upward 压缩器：Eq(4) 的镜像形式 cdB_up(xG) = -cdB_down(2T - xG)
@@ -67,7 +68,7 @@ long mix_comp_sidechain_duck(const int16_t *a, const int16_t *b,
  *   `if (g_db < 0) g_db = 0;`。T/R/W/起释沿 [8]；不设提升上限
  *   （代价以必报指标 `gain_max` 呈现，§2.8）。
  */
-long mix_comp_upward(const int16_t *a, const int16_t *b,
-                     float *out, int n, void *ctx);
+long mix_comp_upward(const int16_t *const *in, int nin,
+                     float *const *outv, int nch, int n, void *ctx);
 
 #endif

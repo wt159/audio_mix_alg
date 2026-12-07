@@ -3,11 +3,14 @@
  *
  * comp_soft_cfg_t 是链路配置（主流程填充，统计字段为输出）；
  * 侧链内部状态不对外暴露。公式出处与链路结构见 comp_soft.c。
+ * 签名契约见 mix_api.h；本链路是旧单声道链路（恒 nin=2 / nch_out=1）。
  */
 #ifndef COMP_SOFT_H
 #define COMP_SOFT_H
 
 #include <stdint.h>
+
+#include "mix_api.h"
 
 typedef struct {
     float threshold_db;   /* 阈值 T，dBFS */
@@ -26,7 +29,7 @@ typedef struct {
     float  gain_max;      /* 输出：最大提升量（线性增益 >= 1；§2.8 必报项，ADR-0008） */
 } comp_soft_cfg_t;
 
-long mix_soft_knee(const int16_t *a, const int16_t *b,
-                   float *out, int n, void *ctx);
+long mix_soft_knee(const int16_t *const *in, int nin,
+                   float *const *outv, int nch, int n, void *ctx);
 
 #endif
