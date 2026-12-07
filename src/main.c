@@ -139,6 +139,23 @@ static double buf_rms(const float *x, int n)
     return (n > 0) ? sqrt(s / n) : 0.0;
 }
 
+/* 把可写平面数组当作只读视图传给指标函数（它们只读 y[c][i]）。
+ * C 不允许 float *[N] 隐式转成 const float *const *，所以显式转一下。 */
+#define RO_PLANES(p) ((const float *const *)(p))
+
+/* 多声道 RMS（§4.2）：sqrt(Σ_c Σ_i x² / (nch·n))。
+ * nch=1 时与 buf_rms() 逐位相同（2S/(2n) ≡ S/n，两个商都是正确舍入除法）。 */
+static double buf_rms_n(const float *const *y, int nch, int n)
+{
+    double s = 0.0;
+    int c, i;
+
+    if (nch < 1 || n <= 0) return 0.0;
+    for (c = 0; c < nch; c++)
+        for (i = 0; i < n; i++) s += (double)y[c][i] * y[c][i];
+    return sqrt(s / ((double)nch * (double)n));
+}
+
 static void buf_scale(float *x, int n, float g)
 {
     int i;
@@ -169,99 +186,124 @@ typedef struct {
 } metrics_t;
 
 /*
- * ref 为理想线性混音（未做任何处理）。先求最佳线性增益吸收整体音量差，
- * 再计算残差能量比，从而只反映"波形形状"的改变。
+ * 泛型指标（§4.2）：nch 个输出平面 + **单声道参照** ref（各声道共用）。
+ * ref 为理想线性混音（未做任何处理）。
+ *
+ * 峰值/RMS 按声道平均（能量和）；残差**逐声道**最小二乘拟合 g_c 后
+ * 再把两声道误差能量相加。为何逐声道拟合：pan law 是线性增益分配律，
+ * 逐声道拟合才把增益吸走、让残差恒 -inf；共享单一 g 会让位置 +0.5 的
+ * 线性律读 −6.02 dB，把 pan 位置误报成失真（§4.2）。
+ *
+ * nch=1 时与旧的单声道 measure() 逐位相同（求和顺序一致）。
  */
-static void measure(const float *y, const float *ref, int n, metrics_t *m)
+static void measure_n(const float *const *y, int nch, const float *ref, int n,
+                      metrics_t *m)
 {
     double pk = 0.0, sum2 = 0.0;
-    double num = 0.0, den = 0.0;
     double e2 = 0.0, s2 = 0.0;
-    int i;
+    double gsum = 0.0;
+    int c, i;
 
     m->shape_db = -999.0;
     m->clamped = 0;
+    if (nch < 1) nch = 1;
 
-    for (i = 0; i < n; i++) {
-        double v = fabs((double)y[i]);
-        if (v > pk) pk = v;
-        sum2 += (double)y[i] * y[i];
+    for (c = 0; c < nch; c++) {
+        for (i = 0; i < n; i++) {
+            double v = fabs((double)y[c][i]);
+            if (v > pk) pk = v;
+            sum2 += (double)y[c][i] * y[c][i];
+        }
     }
     m->peak = pk;
-    m->rms  = (n > 0) ? sqrt(sum2 / n) : 0.0;
+    m->rms  = (n > 0) ? sqrt(sum2 / ((double)nch * (double)n)) : 0.0;
     m->crest = (m->rms > 1e-12) ? 20.0 * log10(m->peak / m->rms) : 0.0;
 
-    for (i = 0; i < n; i++) {
-        num += (double)y[i] * (double)ref[i];
-        den += (double)ref[i] * (double)ref[i];
-    }
-    m->fit_gain = (den > 0.0) ? num / den : 0.0;
+    for (c = 0; c < nch; c++) {
+        double num = 0.0, den = 0.0, g;
 
-    for (i = 0; i < n; i++) {
-        double e = (double)y[i] - m->fit_gain * (double)ref[i];
-        double s = m->fit_gain * (double)ref[i];
-        e2 += e * e;
-        s2 += s * s;
+        for (i = 0; i < n; i++) {
+            num += (double)y[c][i] * (double)ref[i];
+            den += (double)ref[i] * (double)ref[i];
+        }
+        g = (den > 0.0) ? num / den : 0.0;
+        gsum += g;
+
+        for (i = 0; i < n; i++) {
+            double e = (double)y[c][i] - g * (double)ref[i];
+            double s = g * (double)ref[i];
+            e2 += e * e;
+            s2 += s * s;
+        }
     }
+    m->fit_gain = gsum / (double)nch;
     m->resid_db = (s2 > 0.0) ? 10.0 * log10((e2 + 1e-30) / (s2 + 1e-30)) : -999.0;
 }
 
 /*
- * 剥离慢变增益后的波形残差。
+ * 剥离慢变增益后的波形残差（泛型，逐声道拟合）。
  *
  * 动机：限幅器的输出相对线性混音有两个偏差来源 —— 整体音量（常数增益）
  * 和缓慢的增益骑乘（包络），这两者都不是"失真"；真正的失真只有波形形状
  * 的改变。逐样本公式没有包络，用 resid_db 即可；但要和限幅器公平比较，
  * 必须先把慢变增益除掉。
  *
- * 做法：以 win 个样本为一块做最小二乘增益拟合，块中心之间线性插值成
- * 连续包络 g[i]，再算 ||y - g*ref||^2 / ||g*ref||^2。
+ * 做法：以 win 个样本为一块做最小二乘增益拟合（**每声道各自一条增益轨**），
+ * 块中心之间线性插值成连续包络 g[i]，再算 ||y - g*ref||^2 / ||g*ref||^2。
  * win 取 10 ms 量级：远慢于削波（逐样本），快于音乐动态。
  */
-static double resid_shape(const float *y, const float *ref, int n, int win)
+static double resid_shape_n(const float *const *y, int nch, const float *ref,
+                            int n, int win)
 {
-    int nblk, b, i;
+    int nblk, c, b, i;
     double *g;
     double e2 = 0.0, s2 = 0.0;
 
-    if (n <= 0 || win <= 0) return -999.0;
+    if (n <= 0 || win <= 0 || nch < 1) return -999.0;
     nblk = (n + win - 1) / win;
 
-    g = (double *)malloc((size_t)nblk * sizeof(double));
+    g = (double *)malloc((size_t)nblk * (size_t)nch * sizeof(double));
     if (!g) return -999.0;
 
-    for (b = 0; b < nblk; b++) {
-        int i0 = b * win;
-        int i1 = i0 + win;
-        double num = 0.0, den = 0.0;
+    for (c = 0; c < nch; c++) {
+        for (b = 0; b < nblk; b++) {
+            int i0 = b * win;
+            int i1 = i0 + win;
+            double num = 0.0, den = 0.0;
 
-        if (i1 > n) i1 = n;
-        for (i = i0; i < i1; i++) {
-            num += (double)y[i] * (double)ref[i];
-            den += (double)ref[i] * (double)ref[i];
+            if (i1 > n) i1 = n;
+            for (i = i0; i < i1; i++) {
+                num += (double)y[c][i] * (double)ref[i];
+                den += (double)ref[i] * (double)ref[i];
+            }
+            g[c * nblk + b] = (den > 1e-20) ? num / den : 1.0;
         }
-        g[b] = (den > 1e-20) ? num / den : 1.0;
     }
 
-    for (i = 0; i < n; i++) {
-        double x = ((double)i - 0.5 * win) / (double)win;  /* 以块中心为整数点 */
-        int b0 = (int)floor(x);
-        double f = x - (double)b0;
-        double gg, e, s;
+    for (c = 0; c < nch; c++) {
+        const double *gc = g + (size_t)c * (size_t)nblk;
 
-        if (b0 < 0) { b0 = 0; f = 0.0; }
-        if (b0 >= nblk - 1) { b0 = nblk - 1; f = 0.0; }
+        for (i = 0; i < n; i++) {
+            double x = ((double)i - 0.5 * win) / (double)win;  /* 以块中心为整数点 */
+            int b0 = (int)floor(x);
+            double f = x - (double)b0;
+            double gg, e, s;
 
-        gg = (b0 + 1 < nblk) ? g[b0] * (1.0 - f) + g[b0 + 1] * f : g[b0];
-        e = (double)y[i] - gg * (double)ref[i];
-        s = gg * (double)ref[i];
-        e2 += e * e;
-        s2 += s * s;
+            if (b0 < 0) { b0 = 0; f = 0.0; }
+            if (b0 >= nblk - 1) { b0 = nblk - 1; f = 0.0; }
+            gg = (b0 >= nblk - 1) ? gc[nblk - 1]
+                                  : (1.0 - f) * gc[b0] + f * gc[b0 + 1];
+            e = (double)y[c][i] - gg * (double)ref[i];
+            s = gg * (double)ref[i];
+            e2 += e * e;
+            s2 += s * s;
+        }
     }
-
     free(g);
+
     return (s2 > 0.0) ? 10.0 * log10((e2 + 1e-30) / (s2 + 1e-30)) : -999.0;
 }
+
 
 /* ============================================================================
  * 4. WAV 读写（仅 16-bit PCM）
@@ -726,6 +768,10 @@ typedef struct {
     metrics_t   prog;        /* 节目素材指标（响度对齐后） */
     double      match_db;    /* 响度对齐施加的增益 */
     double      imd_db;      /* 过载双音残差 */
+    /* 立体声专属列（§4.3，仅 nch_out==2）：mono 链留 NAN，表格印 `—` */
+    double      balance_db;  /* L/R 平衡 */
+    double      xtalk_db;    /* 串扰（单源探针） */
+    double      width_db;    /* 宽度 S/M 能量比 */
 } algo_t;
 
 static void print_usage(const char *prog)
@@ -1085,7 +1131,7 @@ int main(int argc, char **argv)
             clamped = algos[i].fn(inv, algos[i].nin, outv, algos[i].nch_out,
                                   n, algos[i].ctx);
         }
-        rms = buf_rms(mixbuf, n);
+        rms = buf_rms_n(RO_PLANES(outv), algos[i].nch_out, n);
 
         if (match_on && rms > 1e-9) {
             g = (float)(pow(10.0, match_db / 20.0) / rms);
@@ -1098,10 +1144,45 @@ int main(int argc, char **argv)
         }
 
         algos[i].match_db = 20.0 * log10((double)g);
-        measure(mixbuf, ref, n, &algos[i].prog);
+        measure_n(RO_PLANES(outv), algos[i].nch_out, ref, n, &algos[i].prog);
         algos[i].prog.clamped  = clamped;
-        algos[i].prog.shape_db = resid_shape(mixbuf, ref, n, fs / 100);
-        algos[i].prog.dbtp     = truepeak_dbtp(mixbuf, n);
+        algos[i].prog.shape_db = resid_shape_n(RO_PLANES(outv), algos[i].nch_out,
+                                              ref, n, fs / 100);
+        /* dBTP 取各声道最大值（§4.2） */
+        {
+            int c;
+            double tp = -999.0;
+            for (c = 0; c < algos[i].nch_out; c++) {
+                double v = truepeak_dbtp(outv[c], n);
+                if (v > tp) tp = v;
+            }
+            algos[i].prog.dbtp = tp;
+        }
+
+        /* 立体声专属列（§4.3）：平衡与宽度直接从节目输出算；
+         * 串扰需要单源探针，放到节目统计存走之后（见下）。 */
+        if (algos[i].nch_out == 2) {
+            double rl = buf_rms(outv[0], n);
+            double rr = buf_rms(outv[1], n);
+            double smm = 0.0, sss = 0.0;
+            int j;
+
+            algos[i].balance_db = (rl > 1e-12 && rr > 1e-12)
+                                ? 20.0 * log10(rl / rr) : 0.0;
+            for (j = 0; j < n; j++) {
+                double mid = 0.5 * ((double)outv[0][j] + (double)outv[1][j]);
+                double sid = 0.5 * ((double)outv[0][j] - (double)outv[1][j]);
+                smm += mid * mid;
+                sss += sid * sid;
+            }
+            algos[i].width_db = (smm > 1e-12)
+                              ? 10.0 * log10((sss > 1e-12 ? sss : 1e-12) / smm)
+                              : -999.0;
+        } else {
+            algos[i].balance_db = NAN;
+            algos[i].xtalk_db   = NAN;
+            algos[i].width_db   = NAN;
+        }
 
         join_path(path, sizeof(path), outdir, algos[i].file);
         /* WAV 格式跟**链路**的 nch_out 走，不跟 prog_nch 走（票 #51 点 3：
@@ -1145,8 +1226,39 @@ int main(int argc, char **argv)
      * 必须在节目素材上算（tap 里是上面逐条链路的最后一次写入），且要在
      * 双音测试前把 tap 关掉——双音的 tn 可以大于 n，会越界写 tapbuf。 */
     for (i = 0; i < n; i++) aref[i] = (float)src_a[i] / 32768.0f * comp_sc.pregain;
-    duck_path_resid = resid_shape(tapbuf, aref, n, fs / 100);
+    duck_path_resid = resid_shape_n(RO_PLANES(&tapbuf), 1, aref, n, fs / 100);
     comp_sc.tap = NULL;
+
+    /* ---- 立体声专属列：串扰（单源探针，§4.3）----
+     * 只给源 a（in[1] 全零），串扰 = 20·log10(小声道的 RMS / 大声道的 RMS) ≤ 0。
+     * 程序级拆不开两个源，算不出渗漏。
+     * **必须在节目统计存走之后跑**：它复用 ctx，会覆盖 gain_sum/gain_min 等。 */
+    {
+        int16_t *zero = (int16_t *)calloc((size_t)n, sizeof(int16_t));
+
+        if (zero) {
+            for (i = 0; i < nalgo; i++) {
+                const int16_t *pinv[2];
+                float *poutv[2];
+                double rl, rr, hi, lo2;
+
+                if (algos[i].nch_out != 2) continue;
+
+                pinv[0] = src_a; pinv[1] = zero;
+                poutv[0] = mixbuf; poutv[1] = mixbuf_r;
+                algos[i].fn(pinv, algos[i].nin, poutv, 2, n, algos[i].ctx);
+
+                rl = buf_rms(poutv[0], n);
+                rr = buf_rms(poutv[1], n);
+                hi  = (rl > rr) ? rl : rr;
+                lo2 = (rl > rr) ? rr : rl;
+                /* 完全隔离时小声道为 0 → 记 -999（表格印 -inf） */
+                algos[i].xtalk_db = (hi > 1e-12 && lo2 > 1e-12)
+                                  ? 20.0 * log10(lo2 / hi) : -999.0;
+            }
+            free(zero);
+        }
+    }
 
     /* ---- 过载双音测试：单音 0 dBFS，合成峰值 +6 dBFS ---- */
     {
@@ -1189,7 +1301,7 @@ int main(int argc, char **argv)
                                 tn, algos[k].ctx);
                 }
                 /* 指标取声道 0；立体声判读列（L/R 平衡、串扰、宽度）见 #53 */
-                measure(tout, tref, tn, &m);
+                measure_n(RO_PLANES(toutv), algos[k].nch_out, tref, tn, &m);
                 algos[k].imd_db = m.resid_db;
             }
         }
@@ -1238,8 +1350,12 @@ int main(int argc, char **argv)
     print_right("dBTP", 9);
     print_right("波形残差dB", 12);
     print_right("互调残差dB", 12);
+    print_right("平衡dB", 9);
+    print_right("串扰dB", 9);
+    print_right("宽度dB", 9);
     putchar('\n');
-    printf("------------------------------------------------------------------------------------------------------------\n");
+    printf("------------------------------------------------------------------------------------------------------------"
+           "-----------------------\n");
     for (i = 0; i < nalgo; i++) {
         char s1[32], s2[32];
         fmt_db(s1, sizeof(s1), algos[i].prog.shape_db);
@@ -1247,7 +1363,7 @@ int main(int argc, char **argv)
 
         print_padded(algos[i].name, 23);
         print_padded(algos[i].nch_out == 2 ? "stereo" : "mono", 8);
-        printf("%9.1f%8.1f%9.1f%9ld%9.1f%9.1f%12s%12s\n",
+        printf("%9.1f%8.1f%9.1f%9ld%9.1f%9.1f%12s%12s",
                to_db(algos[i].prog.peak),
                to_db(algos[i].prog.rms),
                algos[i].prog.crest,
@@ -1255,8 +1371,19 @@ int main(int argc, char **argv)
                algos[i].match_db,
                algos[i].prog.dbtp,
                s1, s2);
+        /* 立体声三列（§4.3）：mono 链印 `—`（扇出得到的 L==R 不是测量值） */
+        if (algos[i].nch_out == 2) {
+            printf("%9.1f%9.1f%9.1f\n",
+                   algos[i].balance_db, algos[i].xtalk_db, algos[i].width_db);
+        } else {
+            print_right("—", 9);
+            print_right("—", 9);
+            print_right("—", 9);
+            putchar('\n');
+        }
     }
-    printf("------------------------------------------------------------------------------------------------------------\n");
+    printf("------------------------------------------------------------------------------------------------------------"
+           "-----------------------\n");
     printf("限幅器: 平均增益 %.1f dB, 最小增益 %.1f dB, 安全钳位 %ld, 前瞻 %.1f ms, 起控 %.1f ms, 释放 %.0f ms\n",
            to_db(lim_avg_gain), to_db(lim_min_gain), lim_hard_prog,
            lim.look_ms, lim.atk_ms, lim.rel_ms);
