@@ -52,6 +52,7 @@
  *   audio_mix --match -20              响度对齐目标（默认 -18 dBFS）
  *   audio_mix --no-match               关闭响度对齐（听真实电平差）
  *   audio_mix --outdir out             指定输出目录
+ *   audio_mix --snapshot               额外把 17 行指标写成 <outdir>/snapshot.tsv
  *
  * 编译：
  *   gcc -O2 -std=c99 -o audio_mix \
@@ -592,6 +593,7 @@ static void print_usage(const char *prog)
     printf("  --outdir DIR   输出目录，默认 audio_mix_out\n");
     printf("  --match DB     响度对齐目标，默认 -18 dBFS（只衰减不提升）\n");
     printf("  --no-match     关闭响度对齐\n");
+    printf("  --snapshot     额外把全表指标写成 <outdir>/snapshot.tsv（ctest 快照锁用）\n");
     printf("  --help         显示本帮助\n\n");
     printf("不给 WAV 时使用内置合成素材。\n");
 }
@@ -601,6 +603,7 @@ int main(int argc, char **argv)
     int fs = 48000;
     double seconds = 8.0;
     int match_on = 1;
+    int snapshot = 0;
     double match_db = -18.0;
     const char *outdir = "audio_mix_out";
     const char *in1 = NULL, *in2 = NULL;
@@ -647,6 +650,8 @@ int main(int argc, char **argv)
             match_on = 1;
         } else if (!strcmp(argv[i], "--no-match")) {
             match_on = 0;
+        } else if (!strcmp(argv[i], "--snapshot")) {
+            snapshot = 1;
         } else if (argv[i][0] != '-') {
             if (!in1) in1 = argv[i];
             else if (!in2) in2 = argv[i];
@@ -919,6 +924,34 @@ int main(int argc, char **argv)
             }
         }
         free(ta); free(tb); free(tref); free(tout);
+    }
+
+    /* ---- 快照锁（口径 10）：全表指标按机器可读格式落盘 ---- */
+    if (snapshot) {
+        char spath[512];
+        FILE *fp;
+
+        join_path(spath, sizeof(spath), outdir, "snapshot.tsv");
+        fp = fopen(spath, "w");
+        if (!fp) {
+            fprintf(stderr, "无法写入快照 %s\n", spath);
+            return 1;
+        }
+        /* 表头以 # 起头，列序即表格列序；残差 -inf 记 -999（同 to_db 约定）。 */
+        fprintf(fp, "# name\tpeak_db\trms_db\tcrest\tclamped\tmatch_db\tdbtp\tshape_db\timd_db\n");
+        for (i = 0; i < nalgo; i++)
+            fprintf(fp, "%s\t%.6f\t%.6f\t%.6f\t%ld\t%.6f\t%.6f\t%.6f\t%.6f\n",
+                    algos[i].name,
+                    to_db(algos[i].prog.peak),
+                    to_db(algos[i].prog.rms),
+                    algos[i].prog.crest,
+                    algos[i].prog.clamped,
+                    algos[i].match_db,
+                    algos[i].prog.dbtp,
+                    algos[i].prog.shape_db,
+                    algos[i].imd_db);
+        fclose(fp);
+        printf("快照: %s\n", spath);
     }
 
     /* ---- 输出表格 ---- */

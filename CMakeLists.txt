@@ -64,3 +64,13 @@ target_compile_options(audio_mix_invariants PRIVATE -O2 -Wall -Wextra -pedantic)
 target_link_libraries(audio_mix_invariants PRIVATE m)
 
 add_test(NAME invariants COMMAND audio_mix_invariants)
+
+# 快照回归锁（口径 10，票 #51）：`--sec 2 --no-match` 跑全表，17 行指标与
+# 仓库内基准逐字节比对，容差 0。改算法/缓冲区/指标口径后跑它就知道旧 17 条
+# 有没有漂移；基准文件 tests/baseline/snapshot_sec2_nomatch.tsv。
+add_test(NAME snapshot
+         COMMAND ${CMAKE_COMMAND}
+                 -DEXE=$<TARGET_FILE:audio_mix>
+                 -DBASE=${CMAKE_SOURCE_DIR}/tests/baseline/snapshot_sec2_nomatch.tsv
+                 -DOUT=${CMAKE_BINARY_DIR}/snapshot/snapshot.tsv
+                 -P ${CMAKE_SOURCE_DIR}/tests/snapshot_check.cmake)
