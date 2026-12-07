@@ -118,6 +118,43 @@ def dir_codes(path: str) -> list:
     return sorted(os.path.splitext(f)[0] for f in names if f.endswith(".wav"))
 
 
+# 双路求和型链路：登记式 `out = a·g + b`，自混（a = b）时输出约等于 `2a`。
+# 自混包对这类型链路天然抬升约 +6 dB（实测 +4.67 dB RMS），等响度对齐又会
+# 把它压低，动态被挤——听感上可能被误报为「破音」（票 #46 实测，§3.2.1）。
+# 包里必须就此告知，否则读者会把电平抬升当成失真。
+TWO_PATH_CHAINS = {
+    "sidechain_ducking": "[16] 侧链 ducking",
+    "upward": "[17] Upward",
+    "fixed_duck": "固定系数闪避",
+}
+
+
+def two_path_note(groups: list, explore: dict | None) -> str:
+    """自混包里出现双路求和型链路时返回告示；否则返回空串。"""
+    hits = []
+    for spec in groups:
+        for role in ("variant", "basis"):
+            name = spec.get(role)
+            if name in TWO_PATH_CHAINS and TWO_PATH_CHAINS[name] not in hits:
+                hits.append(TWO_PATH_CHAINS[name])
+    for role in ("variant", "basis"):
+        name = (explore or {}).get(role)
+        if name in TWO_PATH_CHAINS and TWO_PATH_CHAINS[name] not in hits:
+            hits.append(TWO_PATH_CHAINS[name])
+    if not hits:
+        return ""
+    return (
+        "\n## 关于双路求和型链路（读前必看）\n\n"
+        f"本包含**双路求和型**链路：{('、'.join(hits))}。它们的登记式是 `out = a·g + b`，"
+        "两路都混进输出。而本包是**同一条素材同时当 `a` 和 `b`**（自混），所以这类链路"
+        "的输出天然约等于 `2a`——比输入高约 **+6 dB**（实测 +4.67 dB RMS / +2.32 dB 峰值），"
+        "等响度对齐后又被压低，动态被挤。\n\n"
+        "**这不等于失真**：包内已核验无数字钳位（0 钳位、0 近满幅、0 大跳变）。"
+        "听感上像破音时，请记得这是公式语义 + 自混设计的叠加，不是算法缺陷。"
+        "双路求和型链路的**纯增益对照**应看同 `a`、同 `b`、只差 `g` 是否跟随的固定系数体例。\n"
+    )
+
+
 def run_tool(material: str, files: dict) -> tuple:
     """素材自混跑全部链路：build/audio_mix <素材> <素材> --match -18（票 #20 正文约定）。
 
@@ -379,7 +416,8 @@ def main() -> int:
 
     # 6) 试听指引 / 记录表 / 署名
     write_docs(listen_order, batch3=args.batch3, batch4=args.batch4,
-               explore_blocks=explore_blocks, pinned=pinned, old_records=old_records)
+               explore_blocks=explore_blocks, pinned=pinned, old_records=old_records,
+               two_path_note_text=two_path_note(group_specs, BATCH4_EXPLORE if args.batch4 else None))
 
     # 7) 静默自检（按计划结构核对，不打印任何代号→链路对应）
     all_codes = [c for rk in rounds_key for c in (rk["basis_code"], rk["variant_code"])]
@@ -470,7 +508,8 @@ def split_records_sections(text):
 
 
 def write_docs(listen_order: list, batch3: bool = False, batch4: bool = False,
-               explore_blocks=None, pinned=None, old_records: str = "") -> None:
+               explore_blocks=None, pinned=None, old_records: str = "",
+               two_path_note_text: str = "") -> None:
     pinned = set(pinned or ())
     explore_blocks = set(explore_blocks or ())
     read_lines = []
@@ -522,6 +561,7 @@ def write_docs(listen_order: list, batch3: bool = False, batch4: bool = False,
 每轮一个目录、目录里两个随机代号（三个字母）的 WAV；{select_note}
 同一块（目录）里 5 轮的音频相同，但**每轮代号与摆位重新随机**——逐轮独立判定，
 即使与上一轮感觉相同也要重新选；**落笔不改**。
+{two_path_note_text}
 
 ## 每轮判定引导语（判定时默念）
 
