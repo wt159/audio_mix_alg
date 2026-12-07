@@ -78,6 +78,36 @@ BATCH4_EXPLORE = {"variant": "sidechain_ducking", "basis": "fixed_duck"}
 # [16] 统计行（供解析 ḡ）："侧链 ducking 压缩器: 平均增益 -5.1 dB, ..."
 RE_DUCK_AVG = re.compile(r"侧链 ducking 压缩器:\s*平均增益\s*(-?\d+\.\d+)\s*dB")
 MATERIALS = ["voice", "music"]
+
+# 第五批（票 #58 协议）：立体声探索组，**只听不判**。
+# 链路文件名见登记表 §6.18–§6.21。
+CHAIN_FILES_B5 = {
+    "tanh": "05_tanh_sat.wav",          # [6] 全带 tanh，作 [20] 的对照
+    "fold": "02_average.wav",           # M-S 折叠基准：k=0 的 [19] 与 [2] **逐位相同**
+                                          #（§2.9.3 回归锚，已实测 0/4800 不一致），故直接用 [2] 的输出，
+                                          # 不必为 k=0 另开一条链路
+    "pan_linear": "18a_pan_linear.wav",  # [18a]
+    "pan_equal": "18b_pan_equal.wav",    # [18b]
+    "pan_compro": "18c_pan_compro.wav",  # [18c]
+    "ms_width": "19_ms_width.wav",       # [19]（k=1.5）
+    "band_lr4": "20_band_lr4.wav",       # [20]
+}
+# 五组对照 × 2 素材 × 1 轮 = 10 判定位（与第四批 explore4 的 10 位同量级，票 #58）。
+BATCH5_GROUPS = [
+    {"variant": "pan_equal",  "basis": "pan_linear"},   # 线性 vs 等功率（中点差 2.0 dB）
+    {"variant": "pan_compro",  "basis": "pan_linear"},   # 线性 vs 折中（中点差 1.5 dB）
+    {"variant": "ms_width",    "basis": "fold"},         # M-S 加宽 vs 折叠
+    {"variant": "band_lr4",    "basis": "tanh"},         # 分段削波 vs 全带
+    {"variant": "pan_compro",  "basis": "pan_equal"},    # 等功率 vs 折中（中点差 0.5 dB，最细）
+]
+BATCH5_EXPLORE_GROUP = "explore5"
+# 需要**交叉素材**（a、b 不同）才能激发的链路：`[19]` M-S 自混时 S=(a−a)/2=0，
+# 加宽完全失效（实测输出 100% L==R，k=0 与 k=1.5 逐字节相同）。所以只要一组里
+# 任一角色是这条链，该组就用两个不同素材（a = 本素材, b = 另一个素材），使 S≠0。
+# 按**链路名**而不是组号标记——组号是随机指派的，不能硬绑。
+BATCH5_CROSS_CHAINS = {"ms_width"}
+# 第五批轮数：1 轮/块（判定位 = 5 组 × 2 素材 × 1 = 10，票 #58 的 10–15 位）
+N_ROUNDS_B5 = 1
 LETTERS = "CDEFGHJKLMNPQRSTUVWXYZ"  # 去掉 A/B/I/O：单字母透盲 + 视觉易混
 GUIDE = ("选你在听感上更接受的一段——失真/毛刺更少、更自然；"
          "无法分辨时任意选，统计天然吸收随机性（真无差异时期望五五开，落在「不劣于」带）。")
@@ -155,8 +185,12 @@ def two_path_note(groups: list, explore: dict | None) -> str:
     )
 
 
-def run_tool(material: str, files: dict) -> tuple:
-    """素材自混跑全部链路：build/audio_mix <素材> <素材> --match -18（票 #20 正文约定）。
+def run_tool(material: str, files: dict, other: str | None = None) -> tuple:
+    """跑工具出全部链路：`build/audio_mix <a> <b> --match -18`（票 #20 正文约定）。
+
+    `other` 为 None 时自混（a = b = 本素材，沿批例）；非 None 时用**交叉素材**
+    （a = 本素材, b = other），供第五批的 `[19]` 组——M-S 在自混下 S=(a−a)/2 = 0，
+    加宽完全失效（实测输出 100% L==R，k=0 与 k=1.5 逐字节相同），必须两路不同才激发得了。
 
     返回 (链路名 -> 输出路径, 输出目录, 工具 stdout)；stdout 供第四批解析 [16] 的
     平均增益 ḡ（§3.2 探索组定义，票 #45）。files 里值为 None 的链路不由工具产出。
@@ -165,11 +199,12 @@ def run_tool(material: str, files: dict) -> tuple:
     if not os.path.isfile(binary):
         sys.exit("error: build/audio_mix 未构建，先 cmake --build build")
     src = os.path.join(REPO, "assets", f"cc_{material}.wav")
+    src2 = os.path.join(REPO, "assets", f"cc_{other}.wav") if other else src
     try:
-        outdir = tempfile.mkdtemp(prefix=f"pkg_build_{material}_")
+        outdir = tempfile.mkdtemp(prefix=f"pkg_build_{material}_{other or 'self'}_")
     except OSError as e:
         sys.exit(f"error: cannot create build directory: {e}")
-    proc = subprocess.run([binary, src, src, "--match", "-18", "--outdir", outdir],
+    proc = subprocess.run([binary, src, src2, "--match", "-18", "--outdir", outdir],
                           cwd=REPO, check=True, capture_output=True, text=True)
     named = {k: v for k, v in files.items() if v}
     missing = [v for v in named.values() if not os.path.isfile(os.path.join(outdir, v))]
@@ -193,6 +228,8 @@ def main() -> int:
                     help="第三批四组协议（票 #25：[13][14][15] vs [8]、[12] vs [6]，无探索组）")
     ap.add_argument("--batch4", action="store_true",
                     help="第四批协议（票 #43：[16]/[17] vs [8] 两组正式 + [16] vs 固定系数闪避一组探索）")
+    ap.add_argument("--batch5", action="store_true",
+                    help="第五批协议（票 #58：立体声探索组，五组对照 × 2 素材 × 1 轮 = 10 判定位，只听不判）")
     ap.add_argument("--key-out", default=None,
                     help="钥匙输出路径（缺省仓库根 listen_package.key.json；第三批建议写到仓库外）")
     ap.add_argument("--pin-blocks", default=None,
@@ -204,16 +241,23 @@ def main() -> int:
     args = ap.parse_args()
     if args.batch3 and args.batch4:
         sys.exit("error: --batch3 与 --batch4 互斥")
+    if (args.batch3 or args.batch4) and args.batch5:
+        sys.exit("error: --batch5 与 --batch3/--batch4 互斥")
     seed = args.seed if args.seed is not None else secrets.randbits(48)
     rng = random.Random(seed)
 
-    # 批模式配置：缺省沿上批（行为不变）；--batch3 / --batch4 换组配置与链路表
+    # 批模式配置：缺省沿上批（行为不变）；--batch3 / --batch4 / --batch5 换组配置与链路表
+    n_rounds = N_ROUNDS
     if args.batch3:
         chain_files = CHAIN_FILES_B3
         group_specs = BATCH3_GROUPS[:]
     elif args.batch4:
         chain_files = CHAIN_FILES_B4
         group_specs = BATCH4_GROUPS[:]
+    elif args.batch5:
+        chain_files = CHAIN_FILES_B5
+        group_specs = BATCH5_GROUPS[:]
+        n_rounds = N_ROUNDS_B5
     else:
         chain_files = CHAIN_FILES
         group_specs = [{"variant": v, "basis": "basis"} for v in GROUP_VARIANTS]
@@ -250,6 +294,21 @@ def main() -> int:
                                   os.path.join(REPO, "assets", f"cc_{m}.wav"),
                                   duck_avg_db[m], fixed)
             src[m]["fixed_duck"] = fixed
+
+    # 第五批：含交叉素材链的组要另跑一遍（a、b 不同）。自混下 [19] 的 S=(a−a)/2=0，
+    # 加宽完全失效；只有两路不同才能激发宽度（票 #58）。组名在随机指派后才能确定，
+    # 所以这里先把**两个素材的交叉输出**全跑好，到内容循环里按组选。
+    cross_src = {}     # (素材, 另一素材) -> 链路名 -> 路径
+    if args.batch5:
+        need = any({s.get("variant"), s.get("basis")} & BATCH5_CROSS_CHAINS
+                   for s in group_specs)
+        if need:
+            for m in MATERIALS:
+                other = next((x for x in MATERIALS if x != m), None)
+                if other is None:
+                    continue
+                paths, _, _ = run_tool(m, chain_files, other=other)
+                cross_src[(m, other)] = paths
 
     # 2) 组 ↔ 链路随机指派；块（组×素材）听序随机
     #    钉住的块（--pin-blocks）沿用旧包的组指派、代号与摆位：判定已落笔不改（票 #35）。
@@ -322,10 +381,24 @@ def main() -> int:
     content_files = []
     rounds_key = []
     pair_gain = {}
+    cross_material = {}    # 组名 -> True（只标记「该组需交叉素材」，另一素材由 (m) 推）
     for g, m in cells:
         gdir = f"{g}_{m}"
         p = os.path.join(CONTENT, f"{gdir}_p.wav")
         q = os.path.join(CONTENT, f"{gdir}_q.wav")
+        # 第五批：含交叉素材链的组用 a≠b（否则 [19] 的 S=0，加宽听不出来）
+        spec_g = all_specs[g]
+        use_cross = (args.batch5 and
+                     bool({spec_g.get("variant"), spec_g.get("basis")} & BATCH5_CROSS_CHAINS))
+        if use_cross:
+            cross_material[g] = True     # 只记「该组需交叉」，另一素材由 (m) 推
+        # 交叉组取 cross_src[m, 另一素材]，其余自混（不写闭包，避开循环变量绑定歧义）
+        if use_cross:
+            other = next(x for x in MATERIALS if x != m)
+            srcmap = cross_src[(m, other)]
+        else:
+            srcmap = src[m]
+
         if gdir in pinned:      # 钉住：直接拷旧包 .content（字节不变，判定已落笔不改）
             for name, dst in (("p", p), ("q", q)):
                 src_file = os.path.join(args.pin_pkg, ".content", f"{gdir}_{name}.wav")
@@ -334,12 +407,18 @@ def main() -> int:
                 shutil.copyfile(src_file, dst)
             pair_gain[gdir] = {"basis": 0.0, "variant": 0.0}
         else:
-            shutil.copyfile(src[m][all_specs[g]["basis"]], p)
-            shutil.copyfile(src[m][all_specs[g]["variant"]], q)
+            # 第五批：包体**全部立体声**（票 #58）——mono 链的 WAV 在现场扇出成 L==R，
+            # 否则同一判定位一段单声道一段立体声，宽窄差会污染对照。
+            if args.batch5:
+                level.to_stereo(srcmap[spec_g["basis"]], p)
+                level.to_stereo(srcmap[spec_g["variant"]], q)
+            else:
+                shutil.copyfile(srcmap[spec_g["basis"]], p)
+                shutil.copyfile(srcmap[spec_g["variant"]], q)
             ga, gb = level.level_pair(p, q)
             pair_gain[gdir] = {"basis": ga, "variant": gb}
         content_files += [p, q]
-        for r in range(1, N_ROUNDS + 1):
+        for r in range(1, n_rounds + 1):
             if gdir in pinned:
                 rk = pinned_rounds[gdir][r]
                 basis_code, variant_code = rk["basis_code"], rk["variant_code"]
@@ -356,9 +435,9 @@ def main() -> int:
                                "basis_code": basis_code,
                                "variant_code": variant_code})
 
-    # 4) 探索组（每素材一轮，正式块判完后再听；仅上批，第三批/第四批不用此机制）
+    # 4) 探索组（每素材一轮，正式块判完后再听；仅旧批用此机制，三/四/五批不用）
     explore_key = []
-    if not (args.batch3 or args.batch4):
+    if not (args.batch3 or args.batch4 or args.batch5):
         for m in MATERIALS:
             edir = f"explore_{m}"
             p = os.path.join(CONTENT, f"{edir}_p.wav")
@@ -374,7 +453,8 @@ def main() -> int:
                                 "float_code": code_p, "truepeak_code": code_q})
 
     listen_order = [f"{g}_{m}" for g, m in cells] \
-        + [f"explore_{m}" for m in MATERIALS if not (args.batch3 or args.batch4)]
+        + [f"explore_{m}" for m in MATERIALS
+           if not (args.batch3 or args.batch4 or args.batch5)]
 
     # 5) 钥匙（仓库根单独文件；试听人判完前不得打开。第三批生成后移出仓库，钥匙不入库）
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
@@ -405,7 +485,12 @@ def main() -> int:
         key["batch"] = 3
     if args.batch4:
         key["batch"] = 4
-        key["fixed_duck_gain_db"] = duck_avg_db   # ḡ：[16] 平均线性增益（核验脚本用它重算）
+        key["fixed_duck_gain_db"] = duck_avg_db   # ḡ:[16] 平均线性增益(核验脚本用它重算)
+    if args.batch5:
+        key["batch"] = 5
+        # 交叉素材的组：核验脚本按它重跑 a≠b 的输出（票 #58）
+        if cross_material:
+            key["cross_material"] = cross_material
     if pinned:
         key["pinned_blocks"] = sorted(pinned)     # 代号/音频沿用旧包，未重新随机
     key_out = args.key_out or KEY_PATH
@@ -415,14 +500,15 @@ def main() -> int:
     write_text(key_out, json.dumps(key, ensure_ascii=False, indent=2) + "\n")
 
     # 6) 试听指引 / 记录表 / 署名
-    write_docs(listen_order, batch3=args.batch3, batch4=args.batch4,
+    write_docs(listen_order, batch3=args.batch3, batch4=args.batch4, batch5=args.batch5,
+               n_rounds=n_rounds,
                explore_blocks=explore_blocks, pinned=pinned, old_records=old_records,
                two_path_note_text=two_path_note(group_specs, BATCH4_EXPLORE if args.batch4 else None))
 
     # 7) 静默自检（按计划结构核对，不打印任何代号→链路对应）
     all_codes = [c for rk in rounds_key for c in (rk["basis_code"], rk["variant_code"])]
     all_codes += [c for ek in explore_key for c in (ek["float_code"], ek["truepeak_code"])]
-    expect = N_ROUNDS * 2 * len(cells) + len(explore_key) * 2
+    expect = n_rounds * 2 * len(cells) + len(explore_key) * 2
     if len(all_codes) != expect:
         sys.exit(f"error: 代号总数异常: {len(all_codes)} != {expect}")
     if len(set(all_codes)) != len(all_codes):
@@ -449,8 +535,8 @@ def main() -> int:
     worst = 0.0
     for rk in rounds_key:
         rdir = os.path.join(PKG, rk["block"], f"round{rk['round']}")
-        a, _ = level.read_wav(os.path.join(rdir, rk["basis_code"] + ".wav"))
-        b, _ = level.read_wav(os.path.join(rdir, rk["variant_code"] + ".wav"))
+        a, _, _ = level.read_wav(os.path.join(rdir, rk["basis_code"] + ".wav"))
+        b, _, _ = level.read_wav(os.path.join(rdir, rk["variant_code"] + ".wav"))
         d = abs(level.rms_db(a) - level.rms_db(b))
         worst = max(worst, d)
         if d > 0.01:
@@ -460,14 +546,18 @@ def main() -> int:
         fs_rmtree(CONTENT)
 
     print(f"seed={seed}")
-    print(f"blocks={len(cells)} rounds/block={N_ROUNDS} explore_dirs={len(explore_key)} total_code_files={len(all_codes)}")
+    print(f"blocks={len(cells)} rounds/block={n_rounds} explore_dirs={len(explore_key)} total_code_files={len(all_codes)}")
     if args.batch3:
         print("batch=3（票 #25：4 组 × 2 素材 × 5 轮 = 40 判定位，无探索组）")
     if args.batch4:
-        n_formal = N_ROUNDS * len(group_specs) * len(MATERIALS)   # 判定位 = 组×素材×轮
-        n_explore = N_ROUNDS * len(explore_blocks)
+        n_formal = n_rounds * len(group_specs) * len(MATERIALS)   # 判定位 = 组×素材×轮
+        n_explore = n_rounds * len(explore_blocks)
         print(f"batch=4（票 #43：{len(group_specs)} 组正式 × 2 素材 × 5 轮 = {n_formal} 判定位"
               f" + 探索组 {n_explore} 判定位只听不判；共 {n_formal + n_explore}；ḡ={duck_avg_db}）")
+    if args.batch5:
+        n_pos = n_rounds * len(group_specs) * len(MATERIALS)
+        print(f"batch=5（票 #58：{len(group_specs)} 组 × 2 素材 × {n_rounds} 轮 = {n_pos} 判定位，"
+              f"**只听不判**；包体全立体声；交叉素材组 {sorted(cross_material)}）")
     print(f"pair-min 拉平：{len(pair_gain)} 块，最大剩余 RMS 差 {worst:.4f} dB")
     if pinned:
         print(f"pinned={sorted(pinned)}（代号/音频/判定记录原样保留）")
@@ -508,13 +598,16 @@ def split_records_sections(text):
 
 
 def write_docs(listen_order: list, batch3: bool = False, batch4: bool = False,
+               batch5: bool = False, n_rounds: int = N_ROUNDS,
                explore_blocks=None, pinned=None, old_records: str = "",
                two_path_note_text: str = "") -> None:
     pinned = set(pinned or ())
     explore_blocks = set(explore_blocks or ())
     read_lines = []
     for i, blk in enumerate(listen_order, 1):
-        if blk in explore_blocks:
+        if batch5:
+            kind = "探索组（1 轮，只听不判）"
+        elif blk in explore_blocks:
             kind = "探索组（5 轮，只听不判）"
         elif blk.startswith("explore"):
             kind = "探索组（两问）"
@@ -529,6 +622,17 @@ def write_docs(listen_order: list, batch3: bool = False, batch4: bool = False,
         ticket = "#26/#25"
         key_note = "生成后已移出仓库，不随包分发"
         explore_lines = ""
+    elif batch5:
+        proto = "票 #58 决议（第五批：立体声探索组，只听不判）"
+        ticket = "#58/#57"
+        key_note = "生成后移出仓库，不随包分发"
+        explore_lines = (
+            "- **全包均为探索组（只听不判）**：每块 1 轮，不选优劣，只记"
+            "「能否分辨 / 哪边更自然 / 一句评语」。它不进验收统计，结论只进登记表的生态位措辞。\n"
+            "- **本包全部是立体声 WAV**：单声道链路已扇出成 L==R（两声道相同），"
+            "所以不要拿左右声道的宽窄做判断依据。\n"
+            "- M-S 那一组的两段用**两个不同素材**做 a/b（不是自混）——"
+            "自混下 S=(a−a)/2=0，加宽完全失效，只有两路不同才听得出来。\n")
     elif batch4:
         proto = "票 #43 决议（第四批：两组正式 + 一组探索）"
         ticket = "#45/#43"
@@ -546,6 +650,8 @@ def write_docs(listen_order: list, batch3: bool = False, batch4: bool = False,
                          f"答两问 + 自由评语：\n{qblock}\n")
     select_note = ("两段之中选**更接受**的一段。" if not batch4 else
                    "正式块：两段之中选**更接受**的一段；探索块：不选优劣，只记能否分辨与评语。")
+    if batch5:
+        select_note = "不选优劣——只记能否分辨、哪边更自然，附一句评语。"
     readme = f"""# 盲听文件包（票 {ticket}；协议 = {proto}）
 
 > **WAV 不入库**：包内 WAV（含 `.content/`）已退出 git 跟踪，只留本文档三件，按 seed 用
@@ -600,9 +706,10 @@ def write_docs(listen_order: list, batch3: bool = False, batch4: bool = False,
             rec.append(keep[blk].rstrip())
             rec.append("")
             continue
-        if blk in explore_blocks:                # 第四批探索块：5 轮，只听不判
-            rec += [f"## 第 {i} 听 · `{blk}/`（探索组 · 只听不判）", ""]
-            for r in range(1, N_ROUNDS + 1):
+        if batch5 or blk in explore_blocks:      # 探索块：只听不判
+            label = "探索组 · 只听不判"
+            rec += [f"## 第 {i} 听 · `{blk}/`（{label}）", ""]
+            for r in range(1, n_rounds + 1):
                 rcodes = dir_codes(os.path.join(rdir, f"round{r}"))
                 rec += [f"- 轮 {r}（`{rcodes[0]}` vs `{rcodes[1]}`）："
                         f"能分辨？______　倾向/评语：______"]
@@ -614,8 +721,8 @@ def write_docs(listen_order: list, batch3: bool = False, batch4: bool = False,
                 rec += [f"- {q}", ""]
             rec += ["- 自由评语：", ""]
         else:
-            rec += [f"## 第 {i} 听 · `{blk}/`（5 轮）", ""]
-            for r in range(1, N_ROUNDS + 1):
+            rec += [f"## 第 {i} 听 · `{blk}/`（{n_rounds} 轮）", ""]
+            for r in range(1, n_rounds + 1):
                 rcodes = dir_codes(os.path.join(rdir, f"round{r}"))
                 rec.append(f"- 轮 {r}（`{rcodes[0]}` vs `{rcodes[1]}`）：选 → ______")
             rec.append("")

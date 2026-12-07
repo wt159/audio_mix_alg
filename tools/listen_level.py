@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""盲听包响度拉平（pair-min 纯衰减；票 #35）。
+"""盲听包响度拉平（pair-min 纯衰减；票 #35；立体声支持见票 #58）。
 
 工具侧 `--match -18` 是「只衰减不提升」：两条链的自然 RMS 都低于目标时，
 对齐不生效，包里会留下两条链各自的自然电平差（第三批实测 0.72–3.01 dB）。
@@ -11,42 +11,63 @@
 
 生成器（make_listen_package.py）与核验脚本（verify_listen_package.py）共用
 这份实现，保证同一对输入换算出同一份字节。
+
+**立体声（票 #58）**：第五批的包把全部文件统一写成立体声（mono 链路经适配层
+扇出成 L==R），所以读/写都按多声道处理。RMS 用**两声道能量和**口径
+`sqrt((ΣL²+ΣR²)/(2n))`，与 `src/main.c` 的 `buf_rms_n()`（登记表 §4.2）一致；
+两声道施加**同一个**增益，保持声道间电平关系不被拉平改变。
 """
 
 import array
 import math
+import shutil
 import sys
 import wave
 
 # 两段 RMS 差的上限（dB）：低于此值视为已拉平，不再改写文件
 TOL_DB = 1e-6
 
+# 支持的声道数与位宽（本仓库工具链只产出这两种）
+ALLOWED_CH = (1, 2)
+
 
 def read_wav(path):
-    """读 16-bit 单声道 PCM，返回 (样本数组, 采样率)。"""
+    """读 16-bit PCM（单/双声道），返回 (每声道样本列表, 采样率, 声道数)。
+
+    多声道返回 list[array]，单声道是长度 1 的列表——调用方统一按「声道列表」
+    处理，不必再分支。
+    """
     try:
         with wave.open(path, "rb") as w:
             ch, sw, sr, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
             raw = w.readframes(n)
     except (OSError, wave.Error) as e:
         sys.exit(f"error: cannot read wav {path}: {e}")
-    if ch != 1 or sw != 2:
-        sys.exit(f"error: 只支持 16-bit 单声道：{path}（ch={ch} sw={sw}）")
-    a = array.array("h")
-    a.frombytes(raw)
+    if ch not in ALLOWED_CH or sw != 2:
+        sys.exit(f"error: 只支持 16-bit 单/双声道：{path}（ch={ch} sw={sw}）")
+
+    allv = array.array("h")
+    allv.frombytes(raw)
     if sys.byteorder == "big":        # WAV 是小端，array 按主机序还原
-        a.byteswap()
-    return a, sr
+        allv.byteswap()
+    if ch == 1:
+        return [allv], sr, 1
+    return [allv[0::2], allv[1::2]], sr, 2
 
 
-def rms_db(samples):
-    """样本 RMS 转 dBFS（满幅 32768 记 0 dB）。"""
-    if not samples:
+def rms_db(channels):
+    """多声道样本 RMS 转 dBFS（满幅 32768 记 0 dB；按声道数平均 = 能量和口径）。
+
+    `sqrt(Σ_c Σ_i x² / (nch·n))`，与 `src/main.c` 的 `buf_rms_n()` 同式。
+    """
+    n = len(channels[0]) if channels else 0
+    if n == 0:
         return float("-inf")
     acc = 0
-    for v in samples:
-        acc += v * v
-    r = math.sqrt(acc / len(samples)) / 32768.0
+    for ch in channels:
+        for v in ch:
+            acc += v * v
+    r = math.sqrt(acc / (len(channels) * n)) / 32768.0
     return 20.0 * math.log10(r) if r > 0 else float("-inf")
 
 
@@ -54,9 +75,10 @@ def level_pair(path_a, path_b):
     """把两段拉到等 RMS：返回 (gain_a_db, gain_b_db)，其中一个恒为 0。
 
     较低的一段保持原样，较高的一段按差值衰减（纯衰减）。文件按需就地改写。
+    立体声文件两声道施加同一增益（不改变声道间电平关系）。
     """
-    a, sr_a = read_wav(path_a)
-    b, sr_b = read_wav(path_b)
+    a, sr_a, _ = read_wav(path_a)
+    b, sr_b, _ = read_wav(path_b)
     if sr_a != sr_b:
         sys.exit(f"error: 采样率不一致：{path_a}={sr_a} {path_b}={sr_b}")
     da, db_ = rms_db(a), rms_db(b)
@@ -72,50 +94,90 @@ def level_pair(path_a, path_b):
     return 0.0, diff
 
 
-def scaled_samples(samples, gain_db):
-    """按 dB 增益缩放样本，四舍五入并钳位到 int16 域。"""
+def scaled_samples(channels, gain_db):
+    """按 dB 增益缩放每个声道，四舍五入并钳位到 int16 域。"""
     if gain_db == 0.0:
-        return samples
+        return channels
     g = 10.0 ** (gain_db / 20.0)
-    out = array.array("h", bytes(len(samples) * 2))
-    for i, v in enumerate(samples):
-        x = v * g
-        s = int(x + 0.5) if x >= 0 else -int(-x + 0.5)
-        out[i] = 32767 if s > 32767 else (-32768 if s < -32768 else s)
+    out = []
+    for ch in channels:
+        o = array.array("h", bytes(len(ch) * 2))
+        for i, v in enumerate(ch):
+            x = v * g
+            s = int(x + 0.5) if x >= 0 else -int(-x + 0.5)
+            o[i] = 32767 if s > 32767 else (-32768 if s < -32768 else s)
+        out.append(o)
     return out
 
 
 def wav_file_bytes(path, gain_db):
     """返回「按 gain_db 缩放后」的完整 WAV 文件字节（生成器写它，核验脚本核它）。"""
-    samples, sr = read_wav(path)
-    return pack_wav(samples, sr, gain_db)
+    chans, sr, nch = read_wav(path)
+    return pack_wav(chans, sr, nch, gain_db)
 
 
-def pack_wav(samples, sr, gain_db):
-    """把样本打包成 44 字节头的 16-bit 单声道 WAV（已按 gain_db 缩放）。"""
-    body = scaled_samples(samples, gain_db)
+def pack_wav(channels, sr, nch, gain_db):
+    """打包成 44 字节头的 16-bit WAV（已按 gain_db 缩放）。
+
+    声道数由 nch 决定；立体声按 L0 R0 L1 R1 ... 交错。
+    """
+    chans = scaled_samples(channels, gain_db)
+    if nch == 1:
+        body = chans[0]
+    else:
+        n = len(chans[0])
+        body = array.array("h", bytes(n * nch * 2))
+        for i in range(n):
+            for c in range(nch):
+                body[i * nch + c] = chans[c][i]
     if sys.byteorder == "big":
         body = array.array("h", body)
         body.byteswap()
     data = body.tobytes()
     n = len(data)
+    block = nch * 2
     hdr = b"".join([
         b"RIFF", (36 + n).to_bytes(4, "little"), b"WAVE",
         b"fmt ", (16).to_bytes(4, "little"),
         (1).to_bytes(2, "little"),            # PCM
-        (1).to_bytes(2, "little"),            # 单声道
+        nch.to_bytes(2, "little"),            # 声道数
         sr.to_bytes(4, "little"),
-        (sr * 2).to_bytes(4, "little"),       # 字节率
-        (2).to_bytes(2, "little"),            # 块对齐
+        (sr * block).to_bytes(4, "little"),   # 字节率
+        block.to_bytes(2, "little"),          # 块对齐
         (16).to_bytes(2, "little"),           # 位深
         b"data", n.to_bytes(4, "little"),
     ])
     return hdr + data
 
 
-def _rewrite(path, samples, sr, gain_db):
+def _rewrite(path, channels, sr, gain_db):
+    nch = len(channels)
     try:
         with open(path, "wb") as f:
-            f.write(pack_wav(samples, sr, gain_db))
+            f.write(pack_wav(channels, sr, nch, gain_db))
     except OSError as e:
         sys.exit(f"error: cannot write {path}: {e}")
+
+
+def to_stereo(src_path, dst_path):
+    """把单声道文件扇出成立体声（L==R）并写出；已是双声道时原样拷贝。
+
+    票 #58 决定：第五批包体**全部立体声**，否则同一判定位里一段单声道一段
+    立体声，听感上的宽窄差会污染对照。而 `audio_mix` 的 WAV 格式跟**链路**的
+    `nch_out` 走（#51 点 3 的冻结契约：mono 链恒写单声道），所以扇出只能落在
+    包装层，不能去改程序的写出路径。
+
+    输入已按 ¶把单声道文件重复成两声道；输出用 pack_wav 重打包（零增益）。
+    """
+    chans, sr, nch = read_wav(src_path)
+    if nch == 2:
+        try:
+            shutil.copyfile(src_path, dst_path)
+        except OSError as e:
+            sys.exit(f"error: cannot copy {src_path} -> {dst_path}: {e}")
+        return
+    try:
+        with open(dst_path, "wb") as f:
+            f.write(pack_wav([chans[0], chans[0]], sr, 2, 0.0))
+    except OSError as e:
+        sys.exit(f"error: cannot write {dst_path}: {e}")

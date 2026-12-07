@@ -39,15 +39,21 @@ def mix_fixed_duck(a, b, gain):
 
 
 def build(src_a: str, src_b: str, gain_db: float, out_path: str) -> int:
-    """读两路源 WAV，写固定系数闪避结果，返回样本数。"""
-    a, sr_a = level.read_wav(src_a)
-    b, sr_b = level.read_wav(src_b)
+    """读两路源 WAV，写固定系数闪避结果，返回样本数。
+
+    票 #58 后 listen_level.read_wav 返回 (声道列表, 采样率, 声道数)；本工具
+    （第四批探索组）仍只处理单声道源。
+    """
+    chans_a, sr_a, nch_a = level.read_wav(src_a)
+    chans_b, sr_b, nch_b = level.read_wav(src_b)
     if sr_a != sr_b:
         sys.exit(f"error: 采样率不一致：{src_a}={sr_a} {src_b}={sr_b}")
-    samples = mix_fixed_duck(a, b, 10.0 ** (gain_db / 20.0))
+    if nch_a != 1 or nch_b != 1:
+        sys.exit(f"error: 固定系数闪避只支持单声道素材（{src_a}:{nch_a} {src_b}:{nch_b}）")
+    samples = mix_fixed_duck(chans_a[0], chans_b[0], 10.0 ** (gain_db / 20.0))
     try:
         with open(out_path, "wb") as f:
-            f.write(level.pack_wav(samples, sr_a, 0.0))
+            f.write(level.pack_wav([samples], sr_a, 1, 0.0))
     except OSError as e:
         sys.exit(f"error: cannot write {out_path}: {e}")
     return len(samples)
