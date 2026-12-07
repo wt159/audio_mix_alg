@@ -113,6 +113,7 @@ def main():
     print(f"== 解盲（seed {key.get('seed')}）==")
     rows, by_group = [], {}
     later_hit = later_basis = later_total = 0
+    later_hit_set, later_basis_set = set(), set()
     for blk, rr in need.items():
         gname = blk.split("_")[0]
         ent = key["groups"][gname]
@@ -128,6 +129,10 @@ def main():
                 later_total += 1
                 later_basis += (later == bc)
                 later_hit += (chosen == later)
+                if chosen == later:
+                    later_hit_set.add((blk, r))
+                if later == bc:
+                    later_basis_set.add((blk, r))
         n = len(rr)
         arms = f"{ent.get('basis', 'basis')} vs {ent['variant']}"
         if explore_group:
@@ -155,13 +160,21 @@ def main():
         print(f"{gname:<10}{ent['variant']:<22}{verdict:<6}（{detail}）")
 
     # 位置偏差对照（沿 #21 教训）
+    # 判据用「集合相等」而非「计数相等」：计数相等可能只是巧合（本次 8/20 vs 8/20，
+    # 但两集合交集仅 3、各自独占 5，且 8/20 显著低于纯位置驱动的 20/20）。
     if later_total:
         print(f"\n== 位置偏差对照 ==\n  选择 = 字母序后列：{later_hit}/{later_total}"
               f"（基准落在后列：{later_basis}/{later_total}）")
-        if later_hit == later_basis:
-            print("  两者相等 → 选择可由字母位置完全解释，需按 #21 体例降级为位置驱动")
+        rate = later_hit / later_total
+        if later_hit_set == later_basis_set:
+            print("  两集合完全重合 → 选择可由字母位置完全解释，需按 #21 体例降级为位置驱动")
         else:
-            print("  两者不等 → 选择跟随链路身份，无位置驱动伪影")
+            print(f"  两集合不重合（交集 {len(later_hit_set & later_basis_set)}）"
+                  f" → 选择不跟随字母位置，无位置驱动伪影")
+        if rate >= 0.85 or rate <= 0.15:
+            print(f"  但后列命中率 {rate:.0%} 偏离随机过半 → 提示位置偏好，按 #21 体例降级")
+        else:
+            print(f"  后列命中率 {rate:.0%} 在随机带内（纯位置驱动应接近 100%）")
 
     # 探索组定性记录
     if explore:
