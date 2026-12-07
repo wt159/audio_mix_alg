@@ -49,6 +49,8 @@ audio_mix a.wav b.wav              用两路 16-bit PCM WAV 作素材
 audio_mix --sec 12 --rate 44100    调整时长与采样率
 audio_mix --match -20              响度对齐目标（默认 -18 dBFS）
 audio_mix --no-match               关闭响度对齐（听真实电平差）
+audio_mix --stereo                 立体声主跑（合成素材变节目 L/R）
+audio_mix --stereo-width 0.5       立体声宽度系数（0 = 收回单声道）
 audio_mix --outdir out             指定输出目录
 ```
 
@@ -57,7 +59,7 @@ audio_mix --outdir out             指定输出目录
 ```
 cmake -S . -B build                 # 配置（有 Ninja 可加 -G Ninja）
 cmake --build build                 # release: -O2 -Wall -Wextra -pedantic
-cmake --build build --target test   # 六条：四条冒烟 + 不变量 + 快照锁
+cmake --build build --target test   # 七条：四条冒烟 + 不变量 + 快照锁 + 立体声信号层
 ```
 
 产物都在 `build/`：`build/audio_mix`（release）与 `build/audio_mix_debug`（ASan/UBSan，调试算法问题时用）。删掉 `build/` 即干净重建。构建契约见 `docs/adr/0006-cmake-build-system.md`。

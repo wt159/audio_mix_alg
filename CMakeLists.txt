@@ -75,3 +75,11 @@ add_test(NAME snapshot
                  -DBASE=${CMAKE_SOURCE_DIR}/tests/baseline/snapshot_sec2_nomatch.tsv
                  -DOUT=${CMAKE_BINARY_DIR}/snapshot/snapshot.tsv
                  -P ${CMAKE_SOURCE_DIR}/tests/snapshot_check.cmake)
+
+# 立体声测试信号层（口径 4/9，票 #52）：节目 L/R 是立体声、mono 链仍写单声道、
+# 去相关是活的、宽度系数 0 收回单声道。
+add_test(NAME stereo
+         COMMAND ${CMAKE_COMMAND}
+                 -DEXE=$<TARGET_FILE:audio_mix>
+                 -DOUT=${CMAKE_BINARY_DIR}/stereo
+                 -P ${CMAKE_SOURCE_DIR}/tests/stereo_check.cmake)

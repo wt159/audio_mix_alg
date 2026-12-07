@@ -51,6 +51,8 @@
  *   audio_mix --sec 12 --rate 44100    调整时长与采样率
  *   audio_mix --match -20              响度对齐目标（默认 -18 dBFS）
  *   audio_mix --no-match               关闭响度对齐（听真实电平差）
+ *   audio_mix --stereo                 立体声主跑（合成素材变节目 L/R）
+ *   audio_mix --stereo-width 0.5       立体声宽度系数（0 = 收回单声道）
  *   audio_mix --outdir out             指定输出目录
  *   audio_mix --snapshot               额外把 17 行指标写成 <outdir>/snapshot.tsv
  *
@@ -549,8 +551,97 @@ static void normalize_peak(float *x, int n, double target)
     if (pk > 1e-9) buf_scale(x, n, (float)(target / pk));
 }
 
-/* 1 kHz + 1.5 kHz，各自幅度由 level_db 指定 */
-static void make_two_tone(int16_t *a, int16_t *b, int n, int fs, double level_db)
+/* ---- 立体声测试信号（口径 4/9，票 #52）------------------------------------
+ *
+ * 去相关配方（票 #52 定）：左声道 = 源本身，右声道 = 源延时 0.3 ms 后再按
+ * 0.9995 慢读（−0.87 音分），线性插值。左声道不动是有意的：mono 路径
+ * 逐位不变因此是结构上成立的，而不是靠开关。
+ *
+ * 去相关的重活是 0.3 ms 延时（= 第一级梳状零点 1.67 kHz，实测相关度 0.10）；
+ * 音高偏移的作用是让梳状零点随时间缓慢移动，而不是固定不动。所以取 0.5‰
+ * 就够——取大值虽然更「宽」，但 R 会明显滞后（48 s 素材 @5‰ 滞后 240 ms，
+ * 已不是去相关而是回声）。
+ *
+ * 宽度系数在 M/S 域缩放 S：w=1 保持去相关对（默认，跳过 M/S 一步），
+ * w=0 收回单声道（两声道逐位相等），w>1 加宽。
+ *
+ * 选 0.9995（读得慢）而不是 1.0005（读得快）：慢读时读指针始终落后于写指针，
+ * 不会在结尾读到缓冲之外，只需处理开头的负索引。
+ *
+ * 实测（48 kHz 合成 2 s，w=1）：相关度 +0.104、R/L 能量比 −0.00 dB、
+ * S/M 能量比 −0.9 dB。即 S 能量充足（与 M 同量级），§2.9 的宽度/pan
+ * 判据有得可激。宽度扫描（`--stereo-width`，2 s）：
+ *   w      0      0.5     1.0     1.5     2.0
+ *   相关度 +1.000  +0.662  +0.104  −0.293  −0.529
+ *   S/M dB −156.2  −6.9    −0.9    +2.6    +5.1
+ */
+#define STEREO_DELAY_MS  0.3      /* 右声道微延时 */
+#define STEREO_RATIO     0.9995   /* 右声道慢读 0.5‰ ≈ −0.87 音分 */
+
+static void stereo_pair(const float *mono, float *l, float *r,
+                        int n, int fs, double width)
+{
+    const double delay = STEREO_DELAY_MS * 0.001 * (double)fs;
+    int i;
+
+    for (i = 0; i < n; i++) {
+        double pos = (double)i * STEREO_RATIO - delay;
+        int i0 = (int)floor(pos);
+        double frac = pos - (double)i0;
+        double v;
+
+        l[i] = mono[i];
+        if (i0 < 0) {
+            v = 0.0;                      /* 延时线还没填满：开头留静音 */
+        } else if (i0 + 1 >= n) {
+            v = (double)mono[n - 1];      /* 慢读下不会走到，留作改大比率后的保护 */
+        } else {
+            v = (1.0 - frac) * (double)mono[i0] + frac * (double)mono[i0 + 1];
+        }
+        r[i] = (float)v;
+    }
+
+    if (width != 1.0) {
+        for (i = 0; i < n; i++) {
+            double m = 0.5 * ((double)l[i] + (double)r[i]);
+            double s = 0.5 * ((double)l[i] - (double)r[i]);
+            l[i] = (float)(m + width * s);
+            r[i] = (float)(m - width * s);
+        }
+    }
+}
+
+/* 立体声素材实测（票 #52 点 1/4）：Pearson 相关度、R/L 能量比、S/M 能量比。
+ * S/M 是 §2.9 判「侧能量是否足以激发宽度/pan」的直接依据。 */
+static void stereo_stats(const char *tag, const float *l, const float *r, int n)
+{
+    double sll = 0.0, srr = 0.0, slr = 0.0, smm = 0.0, sss = 0.0;
+    double den, corr, lr_db, sm_db;
+    int i;
+
+    for (i = 0; i < n; i++) {
+        double m = 0.5 * ((double)l[i] + (double)r[i]);
+        double s = 0.5 * ((double)l[i] - (double)r[i]);
+        sll += (double)l[i] * l[i];
+        srr += (double)r[i] * r[i];
+        slr += (double)l[i] * r[i];
+        smm += m * m;
+        sss += s * s;
+    }
+    den = sqrt(sll * srr);
+    corr  = (den > 1e-12) ? slr / den : 0.0;
+    lr_db = (sll > 1e-12 && srr > 1e-12) ? 10.0 * log10(srr / sll) : 0.0;
+    sm_db = (smm > 1e-12) ? 10.0 * log10((sss > 1e-12 ? sss : 1e-12) / smm) : -999.0;
+
+    printf("      %-7s 相关度 %+.3f   R/L 能量比 %+.2f dB   S/M 能量比 %+.1f dB\n",
+           tag, corr, lr_db, sm_db);
+}
+
+/* 1 kHz + 1.5 kHz，各自幅度由 level_db 指定。
+ * invert_b 用于立体声链的「L/R 反相双音」（口径 9，票 #52）：把第二路输入
+ * 取反，使 M=(a+b)/2 与 S=(a−b)/2 都非零且 S 被拉满。单声道链沿用同相。 */
+static void make_two_tone(int16_t *a, int16_t *b, int n, int fs, double level_db,
+                          int invert_b)
 {
     double amp = pow(10.0, level_db / 20.0) * 32767.0;
     int i;
@@ -559,6 +650,7 @@ static void make_two_tone(int16_t *a, int16_t *b, int n, int fs, double level_db
         double va = amp * sin(2.0 * PI * 1000.0 * t);
         double vb = amp * sin(2.0 * PI * 1500.0 * t);
         /* 浮点结果可能略超 32767，直接强制转换是未定义行为 */
+        if (invert_b) vb = -vb;          /* |vb| ≤ 32767，取反不会溢出 int16 */
         if (va > 32767.0) va = 32767.0;
         if (va < -32768.0) va = -32768.0;
         if (vb > 32767.0) vb = 32767.0;
@@ -644,6 +736,8 @@ static void print_usage(const char *prog)
     printf("  --outdir DIR   输出目录，默认 audio_mix_out\n");
     printf("  --match DB     响度对齐目标，默认 -18 dBFS（只衰减不提升）\n");
     printf("  --no-match     关闭响度对齐\n");
+    printf("  --stereo       立体声主跑（节目 L/R，mono 链仍写单声道文件）\n");
+    printf("  --stereo-width W  立体声宽度系数，默认 1.0（0 = 收回单声道）\n");
     printf("  --snapshot     额外把全表指标写成 <outdir>/snapshot.tsv（ctest 快照锁用）\n");
     printf("  --help         显示本帮助\n\n");
     printf("不给 WAV 时使用内置合成素材。\n");
@@ -659,9 +753,11 @@ int main(int argc, char **argv)
     const char *outdir = "audio_mix_out";
     const char *in1 = NULL, *in2 = NULL;
     int i, n, nalgo;
-    /* 节目声道数：本轮“要几声道输出”。旧 17 条都是单声道链路（nch_out=1），
-     * 所以今天是 1；立体声主跑随 #52 改成 2，届时 mono 链自动走适配层扇出。 */
-    const int prog_nch = 1;
+    /* 节目声道数：本轮「要几声道输出」。默认 1（与 #51 前的行为一致）；
+     * `--stereo` 改成 2，mono 链自动走适配层扇出（口径 3）。
+     * 注意：WAV 格式跟着**链路**的 nch_out 走，不跟这个走。 */
+    int prog_nch = 1;
+    double stereo_width = 1.0;   /* 固定宽度系数，见 stereo_pair() */
     long lim_hard_prog = 0, comp_hard_prog = 0, tp_hard_prog = 0;
     long comp_dr_hard_prog = 0, comp_rms_hard_prog = 0, comp_fb_hard_prog = 0;
     long comp_sc_hard_prog = 0, comp_up_hard_prog = 0;
@@ -704,6 +800,11 @@ int main(int argc, char **argv)
             match_on = 1;
         } else if (!strcmp(argv[i], "--no-match")) {
             match_on = 0;
+        } else if (!strcmp(argv[i], "--stereo")) {
+            prog_nch = 2;
+        } else if (!strcmp(argv[i], "--stereo-width") && i + 1 < argc) {
+            stereo_width = atof(argv[++i]);
+            prog_nch = 2;
         } else if (!strcmp(argv[i], "--snapshot")) {
             snapshot = 1;
         } else if (argv[i][0] != '-') {
@@ -714,6 +815,10 @@ int main(int argc, char **argv)
 
     if (fs < 8000 || fs > 192000) { fprintf(stderr, "采样率不合法\n"); return 1; }
     if (seconds < 0.5 || seconds > 600.0) { fprintf(stderr, "时长不合法\n"); return 1; }
+    if (stereo_width < 0.0 || stereo_width > 4.0) {
+        fprintf(stderr, "立体声宽度系数不合法（0 ~ 4）\n");
+        return 1;
+    }
     if (in1 && !in2) {
         fprintf(stderr, "需要两路 WAV；或都不给，使用合成素材\n");
         return 1;
@@ -753,20 +858,65 @@ int main(int argc, char **argv)
         normalize_peak(fa, n, 0.95);
         normalize_peak(fb, n, 0.95);
 
-        for (i = 0; i < n; i++) {
-            src_a[i] = to_pcm16(fa[i]);
-            src_b[i] = to_pcm16(fb[i]);
+        if (prog_nch == 2) {
+            /* 立体声节目（口径 4，票 #52）：两路输入平面改为节目的 L/R。
+             * L = 两个源的和（即单声道路径上的 a+b），R = L 的去相关副本。
+             * 去相关是线性运算，所以「逐源去相关再相加」与「对和做一遍」
+             * 逐位相同；这里直接对和做，少两份临时缓冲。
+             * 节目对按同一因子归一，否则 L/R 能量比会被归一化吃掉。 */
+            float *l, *r;
+            double pk, pk_r;
+
+            /* 源的和放进 L 缓冲。这里让 mono 与 l 别名是安全的：第一轮只做
+             * l[i] = mono[i]（自赋值），之后不再读 mono；M/S 一轮只读写 l/r。
+             * 若以后要在这两步之间插新的 mono 读取，必须先拆开两个缓冲。 */
+            l = (float *)malloc((size_t)n * sizeof(float));
+            r = (float *)malloc((size_t)n * sizeof(float));
+            if (!l || !r) { fprintf(stderr, "内存不足\n"); free(l); free(r); return 1; }
+
+            for (i = 0; i < n; i++) l[i] = fa[i] + fb[i];
+            stereo_pair(l, l, r, n, fs, stereo_width);
+
+            pk   = buf_peak(l, n);
+            pk_r = buf_peak(r, n);
+            if (pk_r > pk) pk = pk_r;
+            if (pk > 1e-9) {
+                float g = (float)(0.95 / pk);
+                buf_scale(l, n, g);
+                buf_scale(r, n, g);
+            }
+
+            for (i = 0; i < n; i++) {
+                src_a[i] = to_pcm16(l[i]);
+                src_b[i] = to_pcm16(r[i]);
+            }
+
+            join_path(path, sizeof(path), outdir, "00_src_lr.wav");
+            wav_write_stereo(path, l, r, n, fs);
+
+            printf("素材: 合成（立体声 L/R, %d Hz, %.1f s, 宽度系数 %.2f）\n",
+                   fs, seconds, stereo_width);
+            printf("      微延时 %.1f ms + 慢读 %.4f（%+.1f 音分）\n",
+                   STEREO_DELAY_MS, STEREO_RATIO,
+                   1200.0 * log((double)STEREO_RATIO) / log(2.0));
+            stereo_stats("节目", l, r, n);
+            free(l); free(r);
+        } else {
+            for (i = 0; i < n; i++) {
+                src_a[i] = to_pcm16(fa[i]);
+                src_b[i] = to_pcm16(fb[i]);
+            }
+
+            join_path(path, sizeof(path), outdir, "00_src_a.wav");
+            wav_write_mono(path, src_a, n, fs);
+            join_path(path, sizeof(path), outdir, "00_src_b.wav");
+            wav_write_mono(path, src_b, n, fs);
+
+            printf("素材: 合成（2 路, %d Hz, %.1f s）\n", fs, seconds);
+            printf("      A 峰值 %.2f  B 峰值 %.2f  叠加峰值 %.2f（%+.1f dBFS）\n",
+                   buf_peak(fa, n), buf_peak(fb, n),
+                   buf_peak_sum(fa, fb, n), to_db(buf_peak_sum(fa, fb, n)));
         }
-
-        join_path(path, sizeof(path), outdir, "00_src_a.wav");
-        wav_write_mono(path, src_a, n, fs);
-        join_path(path, sizeof(path), outdir, "00_src_b.wav");
-        wav_write_mono(path, src_b, n, fs);
-
-        printf("素材: 合成（2 路, %d Hz, %.1f s）\n", fs, seconds);
-        printf("      A 峰值 %.2f  B 峰值 %.2f  叠加峰值 %.2f（%+.1f dBFS）\n",
-               buf_peak(fa, n), buf_peak(fb, n),
-               buf_peak_sum(fa, fb, n), to_db(buf_peak_sum(fa, fb, n)));
         free(fa); free(fb);
     }
 
@@ -954,7 +1104,9 @@ int main(int argc, char **argv)
         algos[i].prog.dbtp     = truepeak_dbtp(mixbuf, n);
 
         join_path(path, sizeof(path), outdir, algos[i].file);
-        if (prog_nch == 2) {
+        /* WAV 格式跟**链路**的 nch_out 走，不跟 prog_nch 走（票 #51 点 3：
+         * mono 链路仍写单声道文件，听感包工具链不用改）。 */
+        if (algos[i].nch_out == 2) {
             wav_write_stereo(path, mixbuf, mixbuf_r, n, fs);
         } else {
             for (k = 0; k < n; k++) pcm[k] = to_pcm16(mixbuf[k]);
@@ -1001,25 +1153,34 @@ int main(int argc, char **argv)
         int tn = fs;                 /* 1 秒足够 */
         int16_t *ta = (int16_t *)malloc((size_t)tn * sizeof(int16_t));
         int16_t *tb = (int16_t *)malloc((size_t)tn * sizeof(int16_t));
+        int16_t *tb_inv = (int16_t *)malloc((size_t)tn * sizeof(int16_t));
         float *tref = (float *)malloc((size_t)tn * sizeof(float));
         float *tout = (float *)malloc((size_t)tn * sizeof(float));
         float *tout_r = (float *)malloc((size_t)tn * sizeof(float));
 
-        if (ta && tb && tref && tout && tout_r) {
-            int k;
-            make_two_tone(ta, tb, tn, fs, 0.0);
-            for (k = 0; k < tn; k++)
-                tref[k] = (float)((int32_t)ta[k] + (int32_t)tb[k]) / 32768.0f;
+        if (ta && tb && tb_inv && tref && tout && tout_r) {
+            int k, j;
+
+            make_two_tone(ta, tb, tn, fs, 0.0, 0);
+            /* 立体声链用的第二路取反（口径 9，票 #52）：S 被拉满、M 不归零。
+             * |tb| ≤ 32767，所以取反不会溢出 int16。 */
+            for (j = 0; j < tn; j++) tb_inv[j] = (int16_t)(-tb[j]);
 
             for (k = 0; k < nalgo; k++) {
                 metrics_t m;
                 const int16_t *tinv[2];
                 float *toutv[2];
 
-                tinv[0] = ta;    tinv[1] = tb;
+                /* 口径 9：立体声链用 R 取反的双音，单声道链沿用同相双音
+                 * ——旧 17 条的双音数字因此逐位不变。 */
+                tinv[0] = ta;
+                tinv[1] = (algos[k].nch_out == 2) ? tb_inv : tb;
                 toutv[0] = tout; toutv[1] = tout_r;
-                /* 双音今天只造单声道素材（口径 9 的 L/R 反相版在 #52）；
-                 * 指标取声道 0，立体声判读列见 #53。 */
+
+                /* 参照跟着实际输入走，否则立体声链的残差量的是别的信号 */
+                for (j = 0; j < tn; j++)
+                    tref[j] = (float)((int32_t)tinv[0][j] + (int32_t)tinv[1][j]) / 32768.0f;
+
                 if (algos[k].nch_out < prog_nch) {
                     mix_mono_adapt(algos[k].fn, tinv, algos[k].nin, toutv,
                                    prog_nch, tn, algos[k].ctx);
@@ -1027,11 +1188,13 @@ int main(int argc, char **argv)
                     algos[k].fn(tinv, algos[k].nin, toutv, algos[k].nch_out,
                                 tn, algos[k].ctx);
                 }
+                /* 指标取声道 0；立体声判读列（L/R 平衡、串扰、宽度）见 #53 */
                 measure(tout, tref, tn, &m);
                 algos[k].imd_db = m.resid_db;
             }
         }
-        free(ta); free(tb); free(tref); free(tout); free(tout_r);
+        free(ta); free(tb); free(tb_inv);
+        free(tref); free(tout); free(tout_r);
     }
 
     /* ---- 快照锁（口径 10）：全表指标按机器可读格式落盘 ---- */
@@ -1083,7 +1246,7 @@ int main(int argc, char **argv)
         fmt_db(s2, sizeof(s2), algos[i].imd_db);
 
         print_padded(algos[i].name, 23);
-        print_padded(prog_nch == 2 ? "stereo" : "mono", 8);
+        print_padded(algos[i].nch_out == 2 ? "stereo" : "mono", 8);
         printf("%9.1f%8.1f%9.1f%9ld%9.1f%9.1f%12s%12s\n",
                to_db(algos[i].prog.peak),
                to_db(algos[i].prog.rms),
@@ -1144,7 +1307,10 @@ int main(int argc, char **argv)
     printf("  响度对齐只衰减不提升：高于目标的链路被衰减到目标，两条链都低于目标时保留\n");
     printf("  各自自然电平（两条链门限一致时 WAV 之间的差别才是失真、动态与音色）。\n");
     printf("\n生成的 WAV:\n");
-    if (!in1) printf("  %s/00_src_a.wav, 00_src_b.wav   两路原始素材\n", outdir);
+    if (!in1) {
+        if (prog_nch == 2) printf("  %s/00_src_lr.wav   节目 L/R（立体声）\n", outdir);
+        else               printf("  %s/00_src_a.wav, 00_src_b.wav   两路原始素材\n", outdir);
+    }
     for (i = 0; i < nalgo; i++) printf("  %s/%s\n", outdir, algos[i].file);
 
     free(src_a); free(src_b);
