@@ -72,6 +72,9 @@
 
 #include "mix_algos.h"
 #include "mix_api.h"
+#include "stereo_algos.h"
+#include "nway.h"
+#include "mband.h"
 #include "limiter.h"
 #include "comp_soft.h"
 #include "truepeak.h"
@@ -816,16 +819,22 @@ int main(int argc, char **argv)
     double comp_sc_avg_gain = 1.0, comp_sc_min_gain = 1.0;
     double comp_up_avg_gain = 1.0, comp_up_min_gain = 1.0, comp_up_max_gain = 1.0;
     double duck_path_resid = -999.0;   /* [16] 单路径残差（票 #47） */
-    int16_t *src_a = NULL, *src_b = NULL;
+    int16_t *src_a = NULL, *src_b = NULL, *src_c = NULL;
     float *ref = NULL, *mixbuf = NULL, *mixbuf_r = NULL;
     float *tapbuf = NULL, *aref = NULL;   /* [16] 单路径残差（票 #47） */
+    float *loftap = NULL, *hitap = NULL;  /* [20] per-band tap（票 #57） */
+    float *loref = NULL, *hiref = NULL;   /* [20] per-band 线性参照 */
+    double band_lo_resid = -999.0, band_hi_resid = -999.0, band_allpass_resid = -999.0;
     int16_t *pcm = NULL;
     char path[512];
     limiter_cfg_t lim;
     comp_soft_cfg_t comp;
     comp_soft_cfg_t comp_dr, comp_rms, comp_fb, comp_sc, comp_up;
     truepeak_cfg_t tplim;
-    algo_t algos[17];
+    pan_cfg_t pan_a, pan_b, pan_c;
+    ms_cfg_t ms;
+    mband_cfg_t mb;
+    algo_t algos[23];
 
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -973,16 +982,27 @@ int main(int argc, char **argv)
     /* ---- 公共缓冲 ---- */
     ref    = (float *)malloc((size_t)n * sizeof(float));
     mixbuf = (float *)malloc((size_t)n * sizeof(float));
-    /* 第二声道平面：今天没有链路声明 nch_out=2，分配留着挂 #57 的立体声链；
-     * 预先分配是为了让立体声分发分支不存在 NULL 平面这个坑。 */
     mixbuf_r = (float *)malloc((size_t)n * sizeof(float));
     pcm    = (int16_t *)malloc((size_t)n * sizeof(int16_t));
     tapbuf = (float *)malloc((size_t)n * sizeof(float));   /* [16] 闪避路径 a·g */
     aref   = (float *)malloc((size_t)n * sizeof(float));   /* 单路径残差的参照 a */
-    if (!ref || !mixbuf || !mixbuf_r || !pcm || !tapbuf || !aref) {
+    loftap = (float *)malloc((size_t)n * sizeof(float));   /* [20] 低频段 tap */
+    hitap  = (float *)malloc((size_t)n * sizeof(float));   /* [20] 高频段 tap */
+    loref  = (float *)malloc((size_t)n * sizeof(float));   /* [20] 低频段线性参照 */
+    hiref  = (float *)malloc((size_t)n * sizeof(float));   /* [20] 高频段线性参照 */
+    if (!ref || !mixbuf || !mixbuf_r || !pcm || !tapbuf || !aref ||
+        !loftap || !hitap || !loref || !hiref) {
         fprintf(stderr, "内存不足\n");
         return 1;
     }
+
+    /* 第三路输入（[21]，nin=3）：取 M = (a+b)/2 的 int16 量化值。
+     * 实数域上 (a+b+c)/3 = (a+b)/2，故 [21] 在节目素材上退化为 [2]
+     * （§2.9.5）——验签价值在 nin=3 的调用路径，不在行为不同。 */
+    src_c = (int16_t *)malloc((size_t)n * sizeof(int16_t));
+    if (!src_c) { fprintf(stderr, "内存不足\n"); return 1; }
+    for (i = 0; i < n; i++)
+        src_c[i] = (int16_t)(((int32_t)src_a[i] + (int32_t)src_b[i]) / 2);
 
     for (i = 0; i < n; i++)
         ref[i] = (float)((int32_t)src_a[i] + (int32_t)src_b[i]) / 32768.0f;
@@ -1098,29 +1118,68 @@ int main(int argc, char **argv)
     algos[15].fn = mix_comp_sidechain_duck;  algos[15].ctx = &comp_sc;
     algos[16].name = "Upward 压缩器";         algos[16].file = "17_upward.wav";
     algos[16].fn = mix_comp_upward;          algos[16].ctx = &comp_up;
-    nalgo = 17;
+
+    /* ---- 第五批六链（票 #57）：登记表 §6.18–§6.21 ---- */
+    memset(&pan_a, 0, sizeof(pan_a));
+    pan_a.law = PAN_LAW_LINEAR;
+    pan_a.position = 0.5;                 /* 口径 12：±0.5 */
+    memset(&pan_b, 0, sizeof(pan_b));
+    pan_b.law = PAN_LAW_EQUAL;
+    pan_b.position = 0.5;
+    memset(&pan_c, 0, sizeof(pan_c));
+    pan_c.law = PAN_LAW_COMPRO;
+    pan_c.position = 0.5;
+
+    memset(&ms, 0, sizeof(ms));
+    ms.width = 1.5;                       /* 口径 12：k=1.5 */
+
+    memset(&mb, 0, sizeof(mb));
+    mb.fc = 200.0;                        /* 口径 12：交叉 200 Hz */
+    mb.fs = fs;
+    /* per-band tap 必须在双音测试前用掉（同 [16] 的 tapbuf 惯例） */
+    mb.lo_tap = loftap;
+    mb.hi_tap = hitap;
+
+    algos[17].name = "pan 线性 [18a]";        algos[17].file = "18a_pan_linear.wav";
+    algos[17].fn = mix_pan_law;              algos[17].ctx = &pan_a;
+    algos[18].name = "pan 等功率 [18b]";      algos[18].file = "18b_pan_equal.wav";
+    algos[18].fn = mix_pan_law;              algos[18].ctx = &pan_b;
+    algos[19].name = "pan 折中 -4.5 [18c]";   algos[19].file = "18c_pan_compro.wav";
+    algos[19].fn = mix_pan_law;              algos[19].ctx = &pan_c;
+    algos[20].name = "M-S 宽度 [19]";         algos[20].file = "19_ms_width.wav";
+    algos[20].fn = mix_ms_width;             algos[20].ctx = &ms;
+    algos[21].name = "2 段 LR4 @200Hz [20]";  algos[21].file = "20_band_lr4.wav";
+    algos[21].fn = mix_band_lr4;             algos[21].ctx = &mb;
+    algos[22].name = "3 路平均 [21]";         algos[22].file = "21_nway3.wav";
+    algos[22].fn = mix_nway_average;         algos[22].ctx = NULL;
+    nalgo = 23;
 
     /* 旧 17 条全部 nin=2 / nch_out=1：单声道冻结（口径 3，票 #51）。
-     * nch_out 是**链路自身产出的声道数**，不是节目声道数；新链路只需在上一段
-     * 里改写这两个字段（nin 任意；nch_out=2 表示链路自己产出立体声）。 */
-    for (i = 0; i < nalgo; i++) {
+     * nch_out 是**链路自身产出的声道数**，不是节目声道数。
+     * 第五批六链：pan 三律与 M-S 出立体声（nch_out=2）；LR4 与 3 路平均是
+     * 单声道维度的事（nch_out=1），3 路平均声明 nin=3（验签名，口径 1）。 */
+    for (i = 0; i < 17; i++) {
         algos[i].nin = 2;
         algos[i].nch_out = 1;
     }
+    for (i = 17; i < 20; i++) { algos[i].nin = 2; algos[i].nch_out = 2; }  /* pan */
+    algos[20].nin = 2; algos[20].nch_out = 2;                              /* M-S */
+    algos[21].nin = 2; algos[21].nch_out = 1;                              /* LR4 */
+    algos[22].nin = 3; algos[22].nch_out = 1;                              /* 3 路 */
 
     /* ---- 逐条链路：处理 -> 响度对齐 -> 度量 -> 写 WAV ----
      * 平面视图（口径 2）：in 是 N 路输入平面，out 是 nch 路输出平面，均非交错。
      * 节目声道数 prog_nch 是本轮的“要几声道”；链路声道数少于它时走 mono 适配层
      * 扇出（口径 3）。旧 17 条两者都是 1，直接调，指标与写出路径不变。 */
     for (i = 0; i < nalgo; i++) {
-        const int16_t *inv[2];
+        const int16_t *inv[3];
         float *outv[2];
         long clamped;
         double rms;
         float g = 1.0f;
         int k;
 
-        inv[0] = src_a;  inv[1] = src_b;
+        inv[0] = src_a;  inv[1] = src_b;  inv[2] = src_c;   /* nin=3 的链路才读 in[2] */
         outv[0] = mixbuf; outv[1] = mixbuf_r;
 
         if (algos[i].nch_out < prog_nch) {
@@ -1229,6 +1288,31 @@ int main(int argc, char **argv)
     duck_path_resid = resid_shape_n(RO_PLANES(&tapbuf), 1, aref, n, fs / 100);
     comp_sc.tap = NULL;
 
+    /* ---- [20] per-band 残差（§2.9.4）----
+     * LR4 求和是**全通**（幅度 1、相位随频变），所以残差必须在**段内**量：
+     * 每段 tanh 输出对**该段的线性信号**。拿求和信号跟输入比会把相位漂移
+     * 当成失真。
+     * 必须在双音测试前算——mb.lo_tap/hi_tap 会被双音复用覆盖。 */
+    {
+        mband_coef_t bc;
+
+        mband_lr4_coef(&bc, mb.fc, fs);
+        for (i = 0; i < n; i++)
+            mixbuf[i] = (float)(((double)src_a[i] + (double)src_b[i]) / 2.0 / 32768.0);
+        mband_lr4_split(&bc, mixbuf, loref, hiref, n);
+        band_lo_resid = resid_shape_n(RO_PLANES(&loftap), 1, loref, n, fs / 100);
+        band_hi_resid = resid_shape_n(RO_PLANES(&hitap), 1, hiref, n, fs / 100);
+
+        /* 全通底噪：线性 LR4 求和（lo+hi）vs 单声道输入。
+         * **只报不判**——全通只保幅度不保相位，这个残差必然很大，是 LR4 的
+         * 数学性质不是实现缺陷（§2.9.4）。 */
+        for (i = 0; i < n; i++) mixbuf_r[i] = (float)src_a[i] / 32768.0f;
+        for (i = 0; i < n; i++) mixbuf[i] = loref[i] + hiref[i];
+        band_allpass_resid = resid_shape_n(RO_PLANES(&mixbuf), 1, mixbuf_r, n, fs / 100);
+    }
+    mb.lo_tap = NULL;
+    mb.hi_tap = NULL;
+
     /* ---- 立体声专属列：串扰（单源探针，§4.3）----
      * 只给源 a（in[1] 全零），串扰 = 20·log10(小声道的 RMS / 大声道的 RMS) ≤ 0。
      * 程序级拆不开两个源，算不出渗漏。
@@ -1266,27 +1350,34 @@ int main(int argc, char **argv)
         int16_t *ta = (int16_t *)malloc((size_t)tn * sizeof(int16_t));
         int16_t *tb = (int16_t *)malloc((size_t)tn * sizeof(int16_t));
         int16_t *tb_inv = (int16_t *)malloc((size_t)tn * sizeof(int16_t));
+        int16_t *tc = (int16_t *)malloc((size_t)tn * sizeof(int16_t));
         float *tref = (float *)malloc((size_t)tn * sizeof(float));
         float *tout = (float *)malloc((size_t)tn * sizeof(float));
         float *tout_r = (float *)malloc((size_t)tn * sizeof(float));
 
-        if (ta && tb && tb_inv && tref && tout && tout_r) {
+        if (ta && tb && tb_inv && tc && tref && tout && tout_r) {
             int k, j;
 
             make_two_tone(ta, tb, tn, fs, 0.0, 0);
             /* 立体声链用的第二路取反（口径 9，票 #52）：S 被拉满、M 不归零。
              * |tb| ≤ 32767，所以取反不会溢出 int16。 */
             for (j = 0; j < tn; j++) tb_inv[j] = (int16_t)(-tb[j]);
+            /* [21] 的第三路（同节目素材口径）：c = (a+b)/2 的 int16 量化值 */
+            for (j = 0; j < tn; j++)
+                tc[j] = (int16_t)(((int32_t)ta[j] + (int32_t)tb[j]) / 2);
 
             for (k = 0; k < nalgo; k++) {
                 metrics_t m;
-                const int16_t *tinv[2];
+                const int16_t *tinv[3];
                 float *toutv[2];
 
                 /* 口径 9：立体声链用 R 取反的双音，单声道链沿用同相双音
                  * ——旧 17 条的双音数字因此逐位不变。 */
                 tinv[0] = ta;
                 tinv[1] = (algos[k].nch_out == 2) ? tb_inv : tb;
+                /* [21] 声明 nin=3，会读 in[2]：双音下第三路同样取 M=(L+R)/2。
+                 * 数组必须是 3 个元素，否则读越界（ASan 抓过）。 */
+                tinv[2] = tc;
                 toutv[0] = tout; toutv[1] = tout_r;
 
                 /* 参照跟着实际输入走，否则立体声链的残差量的是别的信号 */
@@ -1305,7 +1396,7 @@ int main(int argc, char **argv)
                 algos[k].imd_db = m.resid_db;
             }
         }
-        free(ta); free(tb); free(tb_inv);
+        free(ta); free(tb); free(tb_inv); free(tc);
         free(tref); free(tout); free(tout_r);
     }
 
@@ -1415,6 +1506,16 @@ int main(int argc, char **argv)
         fmt_db(s, sizeof(s), duck_path_resid);
         printf("侧链 ducking 单路径残差: %s dB（闪避路径 a·g 对参照 a；§2.8 的 [16] 判据口径，票 #47）\n", s);
     }
+    {
+        char s1[32], s2[32], s3[32];
+        fmt_db(s1, sizeof(s1), band_lo_resid);
+        fmt_db(s2, sizeof(s2), band_hi_resid);
+        fmt_db(s3, sizeof(s3), band_allpass_resid);
+        printf("[20] 2 段 LR4 per-band 残差: 低频 %s dB, 高频 %s dB（各段 tanh 输出对*该段*的线性信号；§2.9.4 判据）\n",
+               s1, s2);
+        printf("[20] 分频求和全通底噪: %s dB（线性 LR4 求和 vs 单声道输入；**只报不判**——全通保幅度不保相位，\n"
+               "     这是 LR4 的数学性质而非实现缺陷，Linkwitz 1976 p. 7）\n", s3);
+    }
     printf("真峰值限幅器: 平均增益 %.1f dB, 最小增益 %.1f dB, 安全钳位 %ld, 前瞻 %.1f ms, 起控 %.1f ms, 释放 %.0f ms, ceiling %.4f (%.1f dBTP)\n",
            to_db(tp_avg_gain), to_db(tp_min_gain), tp_hard_prog,
            tplim.look_ms, tplim.atk_ms, tplim.rel_ms, tplim.ceiling,
@@ -1440,8 +1541,9 @@ int main(int argc, char **argv)
     }
     for (i = 0; i < nalgo; i++) printf("  %s/%s\n", outdir, algos[i].file);
 
-    free(src_a); free(src_b);
+    free(src_a); free(src_b); free(src_c);
     free(ref); free(mixbuf); free(mixbuf_r); free(pcm);
     free(tapbuf); free(aref);
+    free(loftap); free(hitap); free(loref); free(hiref);
     return 0;
 }

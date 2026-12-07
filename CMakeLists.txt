@@ -13,6 +13,9 @@ set(CMAKE_C_EXTENSIONS OFF)   # -std=c99，不是 gnu99
 set(ALGO_SRCS
     src/mix_api.c
     src/mix_algos.c
+    src/stereo_algos.c
+    src/nway.c
+    src/mband.c
     src/limiter.c
     src/comp_soft.c
     src/truepeak.c

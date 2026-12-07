@@ -1,8 +1,9 @@
-# 立体声测试信号层回归锁（口径 4/9，票 #52）。
+# 立体声测试信号层回归锁（口径 4/9，票 #52；五批六链后更新，票 #57）。
 #
-# 锁三件事：
-#   ① 节目 L/R 是立体声（2 声道），而旧 17 条 mono 链**仍写单声道文件**
-#      —— 这是 #51 点 3 的契约，听感包工具链靠它；
+# 锁四件事：
+#   ① 节目 L/R 是立体声（2 声道）；旧 17 条 mono 链**仍写单声道文件**
+#      —— 这是 #51 点 3 的冻结契约，听感包工具链靠它；
+#      五批的 [20]/[21] 是单声道维度的事，也是 1 声道；[18a/b/c]/[19] 才是 2 声道；
 #   ② 去相关是活的：默认宽度下，节目文件里有 L ≠ R 的帧；
 #   ③ 宽度系数 0 收回单声道：每一帧 L == R（逐字节）。
 #
@@ -41,22 +42,37 @@ if(NOT rc EQUAL 0)
     message(FATAL_ERROR "立体声跑数失败（--stereo-width 0，退出码 ${rc}）\n${err}")
 endif()
 
-# ① 声道数：节目 2，17 条链路全 1
+# ① 声道数：节目 2；旧 17 条（冻结契约）与 [20]/[21] 为 1；[18a/b/c]/[19] 为 2
 file(GLOB wavs "${dir_w1}/*.wav")
 list(LENGTH wavs nwav)
-if(nwav LESS 18)
-    message(FATAL_ERROR "产物不全：期望 18 个 WAV（节目 + 17 链），实得 ${nwav}")
+if(nwav LESS 24)
+    message(FATAL_ERROR "产物不全：期望 24 个 WAV（节目 + 23 链），实得 ${nwav}")
 endif()
+
+# 第五批里声明 nch_out=2 的四条（pan 三律 + M-S）；其余（含 [20]/[21]）都是 1。
+set(stereo_chains
+    "18a_pan_linear.wav"
+    "18b_pan_equal.wav"
+    "18c_pan_compro.wav"
+    "19_ms_width.wav")
+
 foreach(w ${wavs})
     get_filename_component(name "${w}" NAME)
     file(READ "${w}" ch OFFSET 22 LIMIT 2 HEX)
+    set(want_mono TRUE)
     if(name STREQUAL prog)
-        if(NOT ch STREQUAL "0200")
-            message(FATAL_ERROR "${name} 应为 2 声道（实得头字节 ${ch}）")
-        endif()
-    else()
+        set(want_mono FALSE)          # 节目是立体声
+    elseif(name IN_LIST stereo_chains)
+        set(want_mono FALSE)          # 立体声链自己产出两声道
+    endif()
+
+    if(want_mono)
         if(NOT ch STREQUAL "0100")
             message(FATAL_ERROR "${name} 应为单声道（#51 点 3 的冻结契约，实得 ${ch}）")
+        endif()
+    else()
+        if(NOT ch STREQUAL "0200")
+            message(FATAL_ERROR "${name} 应为 2 声道（实得头字节 ${ch}）")
         endif()
     endif()
 endforeach()
