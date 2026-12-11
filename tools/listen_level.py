@@ -20,6 +20,7 @@
 
 import array
 import math
+import os
 import shutil
 import sys
 import wave
@@ -181,3 +182,38 @@ def to_stereo(src_path, dst_path):
             f.write(pack_wav([chans[0], chans[0]], sr, 2, 0.0))
     except OSError as e:
         sys.exit(f"error: cannot write {dst_path}: {e}")
+
+
+SELFCHECK_FILES = ("1_left_only.wav", "2_right_only.wav", "3_both.wav")
+
+
+def write_selfcheck(src_path, outdir, seconds=8):
+    """生成回放自检三件：`L-only` / `R-only` / `both`（票 #60）。
+
+    回放链路若把立体声下混，这三个文件会一起失效（两侧都有声或都居中），
+    试听人据此在开听**之前**确认设备保立体声。
+
+    票 #59 的教训：第五批 10/10 判定位全填「不能分辨」，但回放设备只有左声道，
+    而 pan 位置与 M-S 宽度都是**双耳现象**——8/10 判定位测的不是被测对象，
+    整批作废。包生成与核验只验证**文件**正确，验不了**耳朵**。
+
+    取素材前 `seconds` 秒；立体声源先取 L/R 平均，保证测试信号本身不偏左右。
+    """
+    chans, sr, nch = read_wav(src_path)
+    n = min(len(chans[0]), sr * seconds)
+    if nch == 2:
+        seg = array.array("h", bytes(n * 2))
+        for i in range(n):
+            seg[i] = (chans[0][i] + chans[1][i]) // 2
+    else:
+        seg = chans[0][:n]
+    zeros = array.array("h", bytes(n * 2))
+    for name, pair in (("1_left_only.wav", (seg, zeros)),
+                       ("2_right_only.wav", (zeros, seg)),
+                       ("3_both.wav", (seg, seg))):
+        try:
+            with open(os.path.join(outdir, name), "wb") as f:
+                f.write(pack_wav(list(pair), sr, 2, 0.0))
+        except OSError as e:
+            sys.exit(f"error: cannot write {name}: {e}")
+    return list(SELFCHECK_FILES)

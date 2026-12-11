@@ -174,6 +174,48 @@ def main():
         bases = {rk["basis_code"] for rk in key["rounds"] if rk["block"] == blk}
         check(len(bases) >= min(2, n_rounds_key), f"position-rotation {blk}", fails, counter)
 
+    # 回放自检三件（票 #60）：脚本验不了人的耳朵，但能验文件没写反——
+    # 写反了自检本身失效，试听人会被误导成「设备没问题」。
+    sc_dir = os.path.join(PKG, "selfcheck")
+    if key.get("batch") == 5:
+        check(os.path.isdir(sc_dir), "selfcheck-dir", fails, counter)
+        if os.path.isdir(sc_dir):
+            for name, kind in (("1_left_only.wav", "L"),
+                               ("2_right_only.wav", "R"),
+                               ("3_both.wav", "LR")):
+                f = os.path.join(sc_dir, name)
+                if not os.path.isfile(f):
+                    check(False, f"selfcheck-missing {name}", fails, counter)
+                    continue
+                chans, _, nch = level.read_wav(f)
+                l_nz = sum(1 for v in chans[0] if v != 0)
+                r_nz = (sum(1 for v in chans[1] if v != 0) if nch == 2 else l_nz)
+                same = (sum(1 for a, b in zip(chans[0], chans[1], strict=True) if a == b)
+                        if nch == 2 else len(chans[0]))
+                n = len(chans[0])
+                if kind == "L":      # R 必须全零
+                    ok = nch == 2 and l_nz > 0 and r_nz == 0
+                elif kind == "R":    # L 必须全零
+                    ok = nch == 2 and r_nz > 0 and l_nz == 0
+                else:                # L==R 逐样本
+                    ok = nch == 2 and l_nz > 0 and same == n
+                check(ok, f"selfcheck-{kind} {name}", fails, counter)
+        # 开听表必须含强制前置检查，且位置在判定位之前
+        kt = os.path.join(PKG, "开听表.md")
+        if os.path.isfile(kt):
+            try:
+                with open(kt, encoding="utf-8") as fh:
+                    text = fh.read()
+            except OSError as e:
+                sys.exit(f"error: cannot read {kt}: {e}")
+            i_sc = text.find("听前必做")
+            i_pos = text.find("## 判定位")
+            check(i_sc != -1, "kt-has-selfcheck", fails, counter)
+            check(i_sc != -1 and i_pos != -1 and i_sc < i_pos,
+                  "kt-selfcheck-before-positions", fails, counter)
+        else:
+            check(False, "kt-missing", fails, counter)
+
     print(f"checks={counter[0]} fails={len(fails)}")
     print("BLIND-PACKAGE VERIFY: " + ("PASS" if not fails else "FAIL " + "; ".join(fails[:5])))
     return 0 if not fails else 1

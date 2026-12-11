@@ -456,6 +456,19 @@ def main() -> int:
         + [f"explore_{m}" for m in MATERIALS
            if not (args.batch3 or args.batch4 or args.batch5)]
 
+    # 回放自检三件（票 #60）：立体声包必须先确认回放链路不把立体声下混。
+    # pan 位置与 M-S 宽度都是**双耳现象**，单声道回放下判定位测的不是被测对象
+    # （票 #59 教训：第五批 10/10 「不能分辨」但回放只有左声道，8/10 作废）。
+    # 源取包内已持久化的首块文件——`.content` 会被 --no-content 删掉，不能依赖。
+    if args.batch5:
+        sc_dir = os.path.join(PKG, "selfcheck")
+        ensure_dir(sc_dir)
+        first = rounds_key[0]
+        level.write_selfcheck(
+            os.path.join(PKG, first["block"], f"round{first['round']}",
+                         first["basis_code"] + ".wav"),
+            sc_dir)
+
     # 5) 钥匙（仓库根单独文件；试听人判完前不得打开。第三批生成后移出仓库，钥匙不入库）
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
                           capture_output=True, text=True, check=True).stdout.strip()
@@ -503,6 +516,7 @@ def main() -> int:
     write_docs(listen_order, batch3=args.batch3, batch4=args.batch4, batch5=args.batch5,
                n_rounds=n_rounds,
                explore_blocks=explore_blocks, pinned=pinned, old_records=old_records,
+               cross_material=cross_material,
                two_path_note_text=two_path_note(group_specs, BATCH4_EXPLORE if args.batch4 else None))
 
     # 7) 静默自检（按计划结构核对，不打印任何代号→链路对应）
@@ -600,9 +614,10 @@ def split_records_sections(text):
 def write_docs(listen_order: list, batch3: bool = False, batch4: bool = False,
                batch5: bool = False, n_rounds: int = N_ROUNDS,
                explore_blocks=None, pinned=None, old_records: str = "",
-               two_path_note_text: str = "") -> None:
+               two_path_note_text: str = "", cross_material=None) -> None:
     pinned = set(pinned or ())
     explore_blocks = set(explore_blocks or ())
+    cross_material = set(cross_material or ())
     read_lines = []
     for i, blk in enumerate(listen_order, 1):
         if batch5:
@@ -728,6 +743,51 @@ def write_docs(listen_order: list, batch3: bool = False, batch4: bool = False,
             rec.append("")
     rec += ["---", "解盲后才填：每块选的是基准还是被测（由 agent 依钥匙解码）。"]
     write_text(os.path.join(PKG, "records.md"), "\n".join(rec))
+
+    # 开听表（票 #60）：原先是手写的，`--force` 重出包就丢；现由生成器产出，
+    # 且把**回放自检**放在判定位之前——强制先确认回放链路保立体声。
+    # 只对立体声包（第五批）产出：mono 包不存在「立体声下混」这回事。
+    if batch5:
+        kt = ["# 开听表（票 #58 · 第五批 · 立体声探索组）", "",
+              "> 与 `records.md` 同序同代号。**只听不判**——不选优劣，只记"
+              "「能否分辨 / 哪边更自然 / 一句评语」。",
+              "> 每块 1 轮；每轮两段已等 RMS（≤0.001 dB），差异只反映失真与动态。",
+              ">",
+              "> **本包全部是立体声 WAV**，但单声道链路是扇出成 L==R 的——"
+              "**不要拿左右声道的宽窄做判断依据**。",
+              "",
+              "## 听前必做：回放自检", "",
+              "本包测的是**立体声**现象——pan 位置与 M-S 宽度都是**双耳现象**。"
+              "回放链路若把立体声下混，判定位测的就不是被测对象。", "",
+              "> 票 #59 的教训：第五批 10/10 判定位全填「不能分辨」，"
+              "但回放设备**只有左声道**——8/10 判定位作废，整批结论未采信。", "",
+              "先播这三个文件：", "",
+              "| 文件 | 期望听到 |",
+              "| --- | --- |",
+              "| `selfcheck/1_left_only.wav` | **只在左耳 / 左音箱** |",
+              "| `selfcheck/2_right_only.wav` | **只在右耳 / 右音箱** |",
+              "| `selfcheck/3_both.wav` | 居中 |", "",
+              "- [ ] 三个文件都符合期望", "",
+              "**若两侧都有声、或都居中 → 回放链路把立体声下混了，"
+              "立体声判定位无法进行。先修回放设备，不要硬听。**", "",
+              "## 判定位", "",
+              "| 序 | 块 | 轮 | 文件 A | 文件 B | 能分辨 | 倾向 / 评语 |",
+              "| --- | --- | --- | --- | --- | --- | --- |"]
+        for i, blk in enumerate(listen_order, 1):
+            rdir = os.path.join(PKG, blk, "round1")
+            rc = dir_codes(rdir)
+            star = " ※" if blk.split("_")[0] in cross_material else ""
+            kt.append(f"| {i} | `{blk}`{star} | 1 | `{rc[0]}` | `{rc[1]}` |  |  |")
+        kt += ["", f"共 {len(listen_order)} 位（全为探索，不进验收统计）。", "",
+               "※ = 该块的两段用**两个不同素材**做 a/b（M-S 需 S≠0 才能激发宽度）；"
+               "其余块为自混。", "",
+               "## 播放", "", "```bash",
+               f"cd {PKG}/{listen_order[0]}/round1",
+               f"paplay {dir_codes(os.path.join(PKG, listen_order[0], 'round1'))[0]}.wav"
+               f" && paplay {dir_codes(os.path.join(PKG, listen_order[0], 'round1'))[1]}.wav",
+               "```", "",
+               "每块之间换耳休息 ≥10 分钟；可分多次/分天听完。"]
+        write_text(os.path.join(PKG, "开听表.md"), "\n".join(kt))
 
     credits = """# 素材来源与署名（随包义务，票 #18/#20）
 
